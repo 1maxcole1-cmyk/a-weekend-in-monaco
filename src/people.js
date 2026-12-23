@@ -188,7 +188,16 @@ export function makePerson(res) {
   const rig = new Rig(e);
   rig.play('idle', 0);
   rig.update(0); // stand up straight before anyone sees them
-  return { wrap, rig, model: e };
+  // sending a pose to the graphics card is the expensive part, so only do it when the pose has changed
+  const person = { wrap, rig, model: e, fresh: true },
+    skins = new Set(e.findComponents('render').flatMap((r) => r.meshInstances.map((mi) => mi.skinInstance).filter(Boolean)));
+  for (const s of skins)
+    for (const k of ['updateMatrices', 'updateMatrixPalette']) {
+      const real = s[k].bind(s);
+      s[k] = (a, b) => person.fresh && real(a, b);
+    }
+  for (const r of e.findComponents('render')) r.customAabb = new pc.BoundingBox(new pc.Vec3(0, 0.95, 0), new pc.Vec3(0.95, 1.15, 0.95)); // otherwise it is measured from 80 bones, every frame
+  return person;
 }
 
 const WOMEN = new Set(['f1', 'f8', 'f17', 'f5', 'fp2', 'bf4', 'f3', 'f12', 'f15', 'fp1', 'bf3']);
@@ -349,7 +358,10 @@ export class Crowd {
         dz = p.z - cam.z,
         d2 = dx * dx + dz * dz,
         reach = p.fixed ? Math.min(p.reach, 62) : 100,
-        show = d2 < reach * reach;
+        show = d2 < reach * reach,
+        L = player.look,
+        ahead = L ? dx * L.x + dz * L.z : 1,
+        seen = !L || d2 < 90 || (ahead > 0 && Math.abs(dx * L.z - dz * L.x) < ahead * 1.35 + 3);
       if (p.wrap.enabled !== show) p.wrap.enabled = show;
       if (!show) {
         if (player.y != null) {
@@ -404,22 +416,22 @@ export class Crowd {
         }
         const y = this.world.ground(p.x, p.z);
         p.y = p.y == null ? y : lerp(p.y, y, 1 - Math.exp(-12 * dt));
-        p.wrap.setPosition(p.x, p.y, p.z);
-        p.wrap.setEulerAngles(0, (p.yaw * 180) / Math.PI, 0);
+        if (seen) {
+          p.wrap.setPosition(p.x, p.y, p.z);
+          p.wrap.setEulerAngles(0, (p.yaw * 180) / Math.PI, 0);
+        }
       }
       // only people near you cast shadows, and nobody bothers to move while they are out of sight
-      const casts = d2 < (p.casts ? 34 * 34 : 30 * 30);
+      const casts = d2 < (p.casts ? 28 * 28 : 24 * 24);
       if (casts !== p.casts) {
         p.casts = casts;
         for (const q of (p.renders = p.renders || p.wrap.findComponents('render'))) q.castShadows = casts;
       }
-      const L = player.look,
-        ahead = L ? dx * L.x + dz * L.z : 1,
-        seen = !L || d2 < 90 || (ahead > 0 && Math.abs(dx * L.z - dz * L.x) < ahead * 1.35 + 3);
       const skip = d2 > 45 * 45 ? 4 : d2 > 24 * 24 ? 3 : p.fixed && d2 > 64 ? 2 : 1;
       p.acc = Math.min((p.acc || 0) + dt, 0.5);
       p.k++;
-      if (!seen || p.k % skip) continue;
+      p.fresh = seen && p.k % skip === 0;
+      if (!p.fresh) continue;
       p.rig.update(p.acc, p.rate || 1);
       p.acc = 0;
     }

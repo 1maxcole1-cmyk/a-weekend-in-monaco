@@ -348,7 +348,7 @@ export class Crowd {
       const dx = p.x - cam.x,
         dz = p.z - cam.z,
         d2 = dx * dx + dz * dz,
-        reach = p.fixed ? p.reach : 130,
+        reach = p.fixed ? Math.min(p.reach, 62) : 100,
         show = d2 < reach * reach;
       if (p.wrap.enabled !== show) p.wrap.enabled = show;
       if (!show) {
@@ -407,10 +407,19 @@ export class Crowd {
         p.wrap.setPosition(p.x, p.y, p.z);
         p.wrap.setEulerAngles(0, (p.yaw * 180) / Math.PI, 0);
       }
-      const skip = d2 > 55 * 55 ? 4 : d2 > 24 * 24 ? 2 : p.fixed && d2 > 100 ? 2 : 1;
-      p.acc = (p.acc || 0) + dt;
+      // only people near you cast shadows, and nobody bothers to move while they are out of sight
+      const casts = d2 < (p.casts ? 34 * 34 : 30 * 30);
+      if (casts !== p.casts) {
+        p.casts = casts;
+        for (const q of (p.renders = p.renders || p.wrap.findComponents('render'))) q.castShadows = casts;
+      }
+      const L = player.look,
+        ahead = L ? dx * L.x + dz * L.z : 1,
+        seen = !L || d2 < 90 || (ahead > 0 && Math.abs(dx * L.z - dz * L.x) < ahead * 1.35 + 3);
+      const skip = d2 > 45 * 45 ? 4 : d2 > 24 * 24 ? 3 : p.fixed && d2 > 64 ? 2 : 1;
+      p.acc = Math.min((p.acc || 0) + dt, 0.5);
       p.k++;
-      if (p.k % skip) continue;
+      if (!seen || p.k % skip) continue;
       p.rig.update(p.acc, p.rate || 1);
       p.acc = 0;
     }

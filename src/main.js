@@ -407,6 +407,7 @@ async function boot() {
     const slow = dt > 0.05;
     if (slow) update(Math.min(dt, 0.1) / 2);
     update(slow ? Math.min(dt, 0.1) / 2 : dt);
+    day.shadows();
     tune(dt);
   });
   app.start();
@@ -541,6 +542,15 @@ function daylight(app, water, reflect, lights) {
     sun,
     sky,
     frame: null,
+    // shadows close to you are redrawn every frame, the ones further off take turns
+    shadows() {
+      const T = (this.turn = (this.turn || 0) + 1) % 4;
+      sun.light.shadowUpdateOverrides = [
+        pc.SHADOWUPDATE_REALTIME,
+        T % 2 ? pc.SHADOWUPDATE_NONE : pc.SHADOWUPDATE_THISFRAME,
+        T === 1 ? pc.SHADOWUPDATE_THISFRAME : pc.SHADOWUPDATE_NONE,
+      ];
+    },
     update(dt, hour, t) {
       const { dir, deg, night } = sky.update(dt, hour, t),
         dark = deg < -3.5,

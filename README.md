@@ -24,7 +24,7 @@ A small open world that runs in your browser. Real streets, real harbor, no miss
 | Space | Jump |
 | E | Do things |
 
-There are touch controls too.
+Red dots on the map show where to go for each thing on your list. There are touch controls too.
 
 ## How it works
 
@@ -55,4 +55,4 @@ Shops, a hotel suite, something with an engine, and a clock that takes you from 
 - Surface textures: [Poly Haven](https://polyhaven.com) (CC0)
 - Engine: [PlayCanvas](https://github.com/playcanvas/engine) (MIT)
 
-Building heights are partly estimates, and the café is made up. Code is MIT licensed. Built by Maddox Cole with help from Claude.
+Building heights are partly estimates, and the café is made up. Code is MIT licensed. Built by [Maddox Cole](https://github.com/1maxcole1-cmyk) with help from Claude.

@@ -300,7 +300,9 @@ async function boot() {
   const frame = effects(app, cam);
   const tune = quality(app, frame, water, sun);
   app.on('update', (dt) => {
-    update(dt);
+    // a slow frame counts as two, so the game keeps real time
+    if (dt > 0.05) update(Math.min(dt, 0.1) / 2);
+    update(dt > 0.05 ? Math.min(dt, 0.1) / 2 : dt);
     tune(dt);
   });
   app.start();
@@ -481,7 +483,8 @@ function effects(app, cam) {
     f.ssao.type = pc.SSAOTYPE_LIGHTING;
     f.ssao.intensity = 0.35;
     f.ssao.radius = 1.6;
-    f.ssao.samples = 10;
+    f.ssao.samples = 8;
+    f.ssao.scale = 0.5;
     f.bloom.intensity = 0.015;
     f.bloom.blurLevel = 14;
     f.vignette.intensity = 0.18;
@@ -507,7 +510,7 @@ function quality(app, frame, water, sun) {
     best = Math.min(devicePixelRatio, 1.5),
     L = sun.light;
   const levels = [
-    { ratio: 1.5, every: 2, cascades: 3, distance: 200, effects: true },
+    { ratio: 1.3, every: 2, cascades: 3, distance: 200, effects: true },
     { ratio: 1, every: 3, cascades: 2, distance: 130, effects: true },
     { ratio: 0.85, every: 4, cascades: 1, distance: 60, effects: false },
     { ratio: 0.65, every: 6, cascades: 1, distance: 40, effects: false },

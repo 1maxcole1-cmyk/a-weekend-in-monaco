@@ -1,7 +1,7 @@
 import bpy,sys,os,json,numpy as np,math,io,contextlib
 from mathutils import Matrix
 R='raw/rb/Assets/Animations/all_animations_max_motextr_'
-CL=[('idle','static/m_idle_neutral_01'),('look','static/m_idle_look_around_01'),('walk','xy/m_walk_neutral_01'),('stroll','xy/m_walk_stroll_01'),('run','xy/m_run_neutral_01'),('sit','static/m_sit_table_breathe_01'),('sitlook','static/m_sit_table_idle_look_around'),('drink','static/m_drink_drinking'),('wave','static/m_wave_01'),('talk','static/m_gestic_talk_neutral_01'),('phone','static/m_cell_phone_textmessage'),('fidle','static/f_idle_neutral_01'),('fwalk','xy/f_walk_neutral_01'),('fstroll','xy/f_walk_stroll_01'),('fsit','static/f_sit_table_breathe_01'),('fsitlook','static/f_sit_table_idle_look_around'),('ftalk','static/f_gestic_talk_neutral_01'),]
+CL=[('idle','static/m_idle_neutral_01'),('look','static/m_idle_look_around_01'),('walk','xy/m_walk_neutral_01'),('stroll','xy/m_walk_stroll_01'),('run','xy/m_run_neutral_01'),('brisk','xy/m_walk_fast_01'),('brisk2','xy/m_walk_fast_02'),('jog','xy/m_run_slow_01'),('sprint','xy/m_run_fast_01'),('cool','xy/m_walk_cool_01'),('fbrisk','xy/f_walk_fast_01'),('sit','static/m_sit_table_breathe_01'),('sitlook','static/m_sit_table_idle_look_around'),('drink','static/m_drink_drinking'),('wave','static/m_wave_01'),('talk','static/m_gestic_talk_neutral_01'),('phone','static/m_cell_phone_textmessage'),('fidle','static/f_idle_neutral_01'),('fwalk','xy/f_walk_neutral_01'),('fstroll','xy/f_walk_stroll_01'),('fsit','static/f_sit_table_breathe_01'),('fsitlook','static/f_sit_table_idle_look_around'),('ftalk','static/f_gestic_talk_neutral_01'),]
 YUP=Matrix(((1,0,0,0),(0,0,1,0),(0,-1,0,0),(0,0,0,1)))
 bones=None;meta=[];blob=b''
 face=('Eye','Jaw','Lip','Mouth','Masseter','Caninus','Cheek','brow','Nose','Tongue')
@@ -14,7 +14,7 @@ for name,f in CL:
     r=act.frame_range; fps=sc.render.fps/sc.render.fps_base
     if bones is None: bones=[b.name for b in a.data.bones if not any(k in b.name for k in face)]
     par={b.name:(b.parent.name if b.parent else None) for b in a.data.bones}
-    F=np.arange(int(r[0]),int(r[1])+1); step=1 if name in('walk','stroll','run','fwalk','fstroll') else 3; step=max(1,round(step*fps/30)); F=F[::step]
+    F=np.arange(int(r[0]),int(r[1])+1); step=1 if name in('walk','stroll','run','fwalk','fstroll','brisk','brisk2','jog','sprint','cool','fbrisk') else 3; step=max(1,round(step*fps/30)); F=F[::step]
     Q=np.zeros((len(F),len(bones),4));L=np.zeros((len(F),3));W=np.zeros((len(F),3))
     for i,fr in enumerate(F):
         sc.frame_set(int(fr))
@@ -30,7 +30,7 @@ for name,f in CL:
     for i in range(1,len(F)):
         s=np.sign(np.sum(Q[i]*Q[i-1],1));s[s==0]=1;Q[i]*=s[:,None]
     drift=L[-1]-L[0]
-    print(name,'frames',len(F),'fps',fps/step,'pelvis',np.round(L[0],3),'drift',np.round(drift,2),'obj',np.round(W[-1]-W[0],2),'loopgap',round(float(np.abs(Q[-1]-Q[0]).max()),3),'rng',np.round(np.ptp(L,0),2), len(bones))
+    print(name,'v',round(v,2),'frames',len(F),'fps',fps/step,'pelvis',np.round(L[0],3),'drift',np.round(drift,2),'obj',np.round(W[-1]-W[0],2),'loopgap',round(float(np.abs(Q[-1]-Q[0]).max()),3),'rng',np.round(np.ptp(L,0),2), len(bones))
     meta.append(dict(n=name,f=len(F),fps=round(fps/step,3),v=round(v,3),o=len(blob)))
     blob+=np.round(Q*32767).astype('<i2').tobytes()+np.round(L*1000).astype('<i2').tobytes()
 json.dump(dict(bones=bones,clips=meta),open('people/anims.json','w'))

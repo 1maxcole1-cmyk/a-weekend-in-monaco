@@ -77,6 +77,7 @@ float cN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 		float sx = smoothstep(0.17 - w.x, 0.17 + w.x, f.x) * (1.0 - smoothstep(0.83 - w.x, 0.83 + w.x, f.x)) * e.y * (1.0 - e.x) * (1.0 - md) * step(0.22, fract(sd * 7.0));
 		wall = mix(wall, sh, sx); wall *= 1.0 - 0.35 * (1.0 - md) * e.x * smoothstep(0.80, 0.83, f.y) * (1.0 - smoothstep(0.83, 0.90, f.y));
 		wall = mix(wall, vec3(0.62, 0.61, 0.58), md * (1.0 - smoothstep(0.05, 0.07 + w.y, f.y))); wall *= 1.0 - md * 0.55 * smoothstep(0.86, 0.99, f.y);
+		float lit = step(0.66, cH(id * 1.7 + 5.0 + floor(sd * 40.0))) * win, curtain = step(0.25, abs(fract(q.x * 1.0 + 0.5) - 0.5)); gGlow = mix(vec3(1.0, 0.52, 0.20), vec3(1.0, 0.76, 0.46), cH(id + 3.0)) * lit * uNight * (0.10 + 0.42 * cH(id * 2.3) * cH(id * 3.1 + 2.0)) * (0.45 + 0.55 * f.y) * mix(1.0, 0.7, curtain);
 		dAlbedo = mix(wall, gl, win); dAlbedo = mix(dAlbedo, vec3(0.30, 0.36, 0.38), md * smoothstep(0.07, 0.08, f.y) * (1.0 - smoothstep(0.34, 0.35 + w.y, f.y)) * 0.65);
 	} else { float a = cN(vPositionW.xz * 0.22), b = cN(vPositionW.xz * 1.3); dAlbedo *= mix(0.62, 1.05, a * 0.65 + b * 0.35); }`,
     quay: `${wallUv} float a = cN(gq * 0.4), b = cN(gq * vec2(1.6, 0.4)); dAlbedo *= mix(0.72, 1.06, a * 0.6 + b * 0.4); dAlbedo = mix(dAlbedo, dAlbedo * vec3(0.30, 0.36, 0.26), 1.0 - smoothstep(0.15, 0.75 + a * 0.4, vPositionW.y));`,
@@ -84,7 +85,9 @@ float cN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     planks: `vec2 g = vPositionW.xz; float s = g.x * 0.96 + g.y * 0.28, k = floor(s / 0.16), f = fract(s / 0.16); dAlbedo *= mix(0.62, 1.15, cH(vec2(k, 3.0))) * mix(0.82, 1.08, cN(vec2(k * 3.0, dot(g, vec2(-0.28, 0.96)) * 1.7))); dAlbedo *= 1.0 - 0.7 * (1.0 - smoothstep(0.03, 0.10, min(f, 1.0 - f)));`,
     tiles: `vec3 w = vPositionW; vec2 g = abs(dVertexNormalW.y) > 0.5 ? w.xz : vec2(w.x + w.z, w.y); vec2 f = abs(fract(g / 0.3) - 0.5); dAlbedo *= mix(0.88, 1.08, cH(floor(g / 0.3))); dAlbedo = mix(dAlbedo, vec3(0.75), smoothstep(0.465, 0.485, max(f.x, f.y)) * 0.5);`,
     paint: `vec2 g = vPositionW.xz; dAlbedo *= mix(0.45, 1.0, smoothstep(0.15, 0.6, cN(g * 2.3) * 0.6 + cN(g * 11.0) * 0.4));`,
-    ground: `vec2 g = vPositionW.xz; float a = cN(g * 0.13), b = cN(g * 0.9 + 7.0), c = cN(g * 5.3); dAlbedo *= mix(0.66, 1.1, a) * mix(0.86, 1.07, b) * mix(0.94, 1.04, c); dAlbedo *= 1.0 - 0.32 * smoothstep(0.7, 0.92, cN(g * 0.5 + 19.0));`,
+    tarmac: `vec2 g = vPositionW.xz; float a = cN(g * 0.11), b = cN(g * 0.8 + 7.0), c = cN(g * 6.0); dAlbedo *= mix(0.78, 1.12, a) * mix(0.9, 1.06, b); float p = smoothstep(0.62, 0.66, cN(floor(g / 7.0) + 3.0)) * step(0.05, fract(g.x / 7.0)) * step(0.05, fract(g.y / 7.0)); dAlbedo = mix(dAlbedo, dAlbedo * vec3(0.78, 0.86, 0.92), p); dAlbedo *= 1.0 - 0.25 * smoothstep(0.72, 0.9, cN(g * 0.42 + 19.0)); vec3 wn = normalize(vNormalW); float st = smoothstep(0.76, 0.66, wn.y); if (st > 0.0) { vec2 tn = normalize(vec2(wn.z, -wn.x) + 1e-4); vec2 q = vec2(dot(g, tn), vPositionW.y * 1.15) / vec2(0.62, 0.34); q.x += floor(q.y) * 0.47; q.x += cH(vec2(floor(q.y), 3.0)); vec2 id = floor(q), f = fract(q), e = min(f, 1.0 - f); float j = smoothstep(0.02, 0.09, min(e.x * 1.8, e.y)); vec3 sc = mix(vec3(0.34, 0.29, 0.22), vec3(0.50, 0.45, 0.36), cH(id + 5.0)) * mix(0.45, 1.0, j) * mix(0.8, 1.1, cN(q * 3.0)); dAlbedo = mix(dAlbedo, sc, st); }`,
+    wallface: `${wallUv} float a = cN(gq * 0.14 + 3.0), s = cN(vec2(gq.x * 1.7, gq.y * 0.2)); dAlbedo *= mix(0.8, 1.05, a); dAlbedo = mix(dAlbedo, dAlbedo * vec3(0.66, 0.6, 0.52), smoothstep(0.5, 0.9, s) * 0.55); vec2 f = fract(vec2(gq.x / 2.4, gq.y / 1.1)); dAlbedo *= 1.0 - 0.18 * max(step(f.x, 0.012), step(f.y, 0.022));`,
+    ground: `vec2 g = vPositionW.xz; float a = cN(g * 0.13), b = cN(g * 0.9 + 7.0), c = cN(g * 5.3); dAlbedo *= mix(0.66, 1.1, a) * mix(0.86, 1.07, b) * mix(0.94, 1.04, c); dAlbedo *= 1.0 - 0.32 * smoothstep(0.7, 0.92, cN(g * 0.5 + 19.0)); vec3 wn = normalize(vNormalW); float st = smoothstep(0.76, 0.66, wn.y); if (st > 0.0) { vec2 tn = normalize(vec2(wn.z, -wn.x) + 1e-4); vec2 q = vec2(dot(g, tn), vPositionW.y * 1.15) / vec2(0.62, 0.34); q.x += floor(q.y) * 0.47; q.x += cH(vec2(floor(q.y), 3.0)); vec2 id = floor(q), f = fract(q), e = min(f, 1.0 - f); float j = smoothstep(0.02, 0.09, min(e.x * 1.8, e.y)); vec3 sc = mix(vec3(0.34, 0.29, 0.22), vec3(0.50, 0.45, 0.36), cH(id + 5.0)) * mix(0.45, 1.0, j) * mix(0.8, 1.1, cN(q * 3.0)); dAlbedo = mix(dAlbedo, sc, st); }`,
     road: `vec2 g = vPositionW.xz; float a = cN(g * 0.07), b = cN(g * 0.6 + 7.0); dAlbedo *= mix(0.80, 1.12, a) * mix(0.92, 1.06, b);`,
     glass: `${wallUv}
 	float vl = dot(dAlbedo, vec3(0.34));
@@ -93,13 +96,16 @@ float cN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 			vec3 d = -dViewDirW; vec2 S = vec2(3.4, 3.1); vec3 r = vec3(dot(d.xz, gt), d.y, max(0.06, -dot(d, gn))); vec2 id = floor(gq / S), f = gq - id * S; float D = 3.2 + cH(id + 3.0) * 2.0;
 			float tx = (r.x > 0.0 ? S.x - f.x : -f.x) / (abs(r.x) < 1e-3 ? 1e-3 : r.x), ty = (r.y > 0.0 ? S.y - f.y : -f.y) / (abs(r.y) < 1e-3 ? 1e-3 : r.y), tz = D / r.z, t = min(min(tx, ty), tz); vec3 h = vec3(f, 0.0) + r * t; float q = cH(id + 11.0);
 			vec3 w = mix(vec3(0.42, 0.36, 0.29), vec3(0.30, 0.33, 0.36), q), c = w * 0.75; if (ty <= tx && ty <= tz) c = r.y > 0.0 ? vec3(0.55, 0.53, 0.50) : vec3(0.17, 0.11, 0.07); else if (tz <= tx) { c = w; float px = step(abs(h.x - S.x * (0.3 + q * 0.4)), 0.42) * step(abs(h.y - 1.55), 0.32); c = mix(c, vec3(0.10 + q * 0.2, 0.12, 0.16), px); c = mix(c, vec3(0.09, 0.07, 0.06), step(h.y, 0.75) * step(abs(h.x - S.x * 0.5), 1.0)); }
+			float on = step(0.55, cH(id + 41.0)); gGlow = c * vec3(1.0, 0.70, 0.40) * on * uNight * 1.1 * (1.15 - 0.6 * clamp(h.z / D, 0.0, 1.0));
 			dAlbedo = c * (0.34 - 0.24 * clamp(h.z / D, 0.0, 1.0)); if (cH(id + 29.0) > 0.9) dAlbedo += c * vec3(0.55, 0.40, 0.22);
-		} else if (dAlbedo.r > dAlbedo.b * 1.05) dAlbedo *= 0.62 + 0.3 * sin(gq.x * 19.0) * sin(gq.x * 7.0 + 2.0) + 0.1; // curtains
+		} else if (dAlbedo.r > dAlbedo.b * 1.05) { dAlbedo *= 0.62 + 0.3 * sin(gq.x * 19.0) * sin(gq.x * 7.0 + 2.0) + 0.1; gGlow = dAlbedo * vec3(1.0, 0.72, 0.42) * uNight * 0.42 * step(0.5, cH(floor(gq / vec2(3.4, 3.1)) + 7.0)); } // curtains, lit from behind
 	}`,
   }[kind];
-  const i = base.lastIndexOf('}'),
-    src = fn + base.slice(0, i) + '\n' + body + '\n}\n';
-  m.getShaderChunks(pc.SHADERLANGUAGE_GLSL).set('diffusePS', src);
+  const chunks = pc.ShaderChunks.get(pc.Application.getApplication().graphicsDevice, pc.SHADERLANGUAGE_GLSL),
+    mine = m.getShaderChunks(pc.SHADERLANGUAGE_GLSL),
+    add = (src, code) => src.slice(0, src.lastIndexOf('}')) + '\n' + code + '\n}\n';
+  mine.set('diffusePS', fn + 'uniform float uNight;\nvec3 gGlow = vec3(0.0);\n' + add(base, body));
+  mine.set('emissivePS', add(chunks.get('emissivePS'), 'dEmission += gGlow;'));
   m.update();
   return m;
 }

@@ -53,11 +53,12 @@ export class Water {
     vec2 uv=vC.xy/vC.w*.5+.5;uv.y=1.-uv.y;vec2 off=vec2(N.x,abs(N.z)*1.2)*.11*min(1.,60./D+.35);vec3 R0=vec3(0);for(int j=0;j<5;j++){float s=(float(j)-2.)*.006*(1.+lost*3.);R0+=texture2D(uRef,clamp(uv+off+vec2(0.,s),.002,.998)).rgb;}R0*=.2;R0=min(R0,vec3(6.));
     vec3 H=normalize(V+uSun);float r=.1+.16*clamp(lost,0.,1.);float a2=r*r*r*r;float nh=max(0.,dot(N,H));float q=nh*nh*(a2-1.)+1.;float sp=a2/(3.14159*q*q)*.25*F/max(.08,nv);
     float sd=length(vW.xz-uSwim.xy);g+=normalize(vW.xz-uSwim.xy+1e-3)*sin(sd*7.-uT*9.)*.16*uSwim.z*exp(-sd*.75);N=normalize(vec3(-g.x,1.,-g.y));float ed=.5+uSwim.z*.4,fn=nd(vW.xz*3.1+uT*.5).x*.5+nd(vW.xz*7.7-uT*.6).x*.3+nd(vW.xz*19.+uT).x*.2;float foam=uSwim.z*smoothstep(.38,1.05,(1.-smoothstep(ed*.2,ed*1.6,sd))*(.2+fn*1.15));vec3 deep=(uShallow)*(.55+.9*max(0.,uSun.y))*1.6;float sss=pow(max(0.,dot(V,-uSun)),4.)*.05;vec3 body=deep+vec3(.01,.09,.09)*(sss+max(0.,g.x+g.y)*.22);
-    vec3 c=mix(mix(body,R0,F),vec3(.75,.82,.85)*(.35+max(0.,uSun.y)),foam*.75)+uSunCol*min(sp,14.);float fg=1.-exp(-pow(D*uDen,2.));gl_FragColor=vec4(mix(c,uFog,fg),1.);}`,
+    vec3 c=mix(mix(body,R0,F),vec3(.75,.82,.85)*min(vec3(1.2),uSunCol*.16+uFog*.6),foam*.75)+uSunCol*min(sp,14.);float fg=1.-exp(-pow(D*uDen,2.));gl_FragColor=vec4(mix(c,uFog,fg),1.);}`,
     });
     mat.setParameter('uRef', this.rt.colorBuffer);
     mat.setParameter('uSwim', [0, 0, 0, 0]);
     mat.setParameter('uShallow', tint);
+    mat.tint = tint;
     this.materials.push(mat);
     const e = new pc.Entity('Water');
     e.addComponent('render', { meshInstances: [new pc.MeshInstance(mesh, mat)], castShadows: false, receiveShadows: false });
@@ -70,8 +71,8 @@ export class Water {
   each(f) {
     for (const m of this.materials) f(m);
   }
-  light(sun, sunColor, fog, density) {
-    this.each((m) => {
+  light(sun, sunColor, fog, density, day = 1) {
+    for (const m of this.materials) {
       m.setParameter('uSun', sun);
       m.setParameter('uSunCol', sunColor);
       m.setParameter(
@@ -79,7 +80,11 @@ export class Water {
         fog.map((v) => Math.min(1, v)),
       );
       m.setParameter('uDen', density);
-    });
+      m.setParameter(
+        'uShallow',
+        m.tint.map((v) => v * day),
+      );
+    }
   }
 
   // ripples and foam around a swimmer

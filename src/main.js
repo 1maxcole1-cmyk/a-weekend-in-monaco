@@ -1,32 +1,39 @@
 import * as pc from '../vendor/playcanvas.min.mjs';
 import { World } from './world.js';
 import { pending } from './materials.js';
-import { makeSky } from './sky.js';
+import { Sky } from './sky.js';
+import { Lights } from './lights.js';
 import { makeGround, AREA } from './ground.js';
-import { makeBuildings } from './buildings.js';
+import { Buildings } from './buildings.js';
 import { makeBoats } from './boats.js';
+import { Plants } from './plants.js';
+import { makePromenade } from './promenade.js';
 import { makeProps } from './props.js';
+import { Traffic } from './traffic.js';
 import { Water } from './water.js';
 import { CAFE, makeCafe, makeCup } from './cafe.js';
-import { Crowd, loadClips, loadPerson, makePerson, walkWeb } from './people.js';
+import { Crowd, loadClips, loadPerson, walkWeb } from './people.js';
 import { Player } from './player.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './sound.js';
-import { canvasTex, earcut2 } from './kit.js';
+import { canvasTex, clamp, earcut2, lerp, mulberry32, smooth } from './kit.js';
 
+let city = null;
 const BASE = new URL('../', import.meta.url).href,
   $ = (id) => document.getElementById(id);
-const START = [-141.5, -6, Math.PI * 0.94];
 const PLACES = [
-  [-165, 45, 60, 'The big pool'],
+  [-159, 45, 34, 'The big pool'],
   [-155, -38, 26, 'Le Petit Quai'],
-  [330, -455, 120, 'Casino Square'],
+  [-165, 130, 60, 'The fair'],
+  [296, -470, 90, 'Casino Square'],
   [470, 40, 170, 'The jetty'],
-  [-60, -215, 190, 'North quay'],
+  [-60, -215, 160, 'North quay'],
   [120, 235, 230, 'South quay'],
-  [-170, 120, 130, 'The promenade'],
-  [-190, -120, 110, 'Port Hercule'],
+  [-195, -60, 150, 'The promenade'],
+  [-300, 60, 140, 'La Condamine'],
+  [60, 380, 330, 'The Rock'],
+  [150, -420, 260, 'Monte-Carlo'],
 ];
 
 async function boot() {
@@ -52,11 +59,35 @@ async function boot() {
   app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
   app.setCanvasResolution(pc.RESOLUTION_AUTO);
   addEventListener('resize', () => app.resizeCanvas());
+  device.scope.resolve('uNight').setValue(0);
   const reflect = new pc.Layer({ name: 'Reflections' });
   app.scene.layers.push(reflect);
 
   const people = {},
-    who = ['player', 'swim', 'm16', 'm12', 'm3', 'f1', 'f8', 'f17', 'f5', 'fp2', 'b2', 'bf4', 'waiter'];
+    who = [
+      'player',
+      'swim',
+      'm16',
+      'm12',
+      'm3',
+      'f1',
+      'f8',
+      'f17',
+      'f5',
+      'fp2',
+      'b2',
+      'bf4',
+      'waiter',
+      'm06',
+      'm10',
+      'm14',
+      'm01',
+      'f3',
+      'f12',
+      'f15',
+      'fp1',
+      'bf3',
+    ];
   const [world] = await Promise.all([
     World.load(BASE + 'data/'),
     loadClips(BASE + 'people/'),
@@ -73,63 +104,80 @@ async function boot() {
   });
   app.root.addChild(cam);
   const water = new Water(app, reflect, cam),
-    sun = light(app, water, reflect);
+    lights = new Lights(app, reflect);
+  lights.signs = [];
+  lights.bulbs = [];
+  const day = daylight(app, water, reflect, lights);
 
-  await say('Paving the quays', 0.45);
-  const { root: ground, quay } = makeGround(app, world, reflect);
+  await say('Paving the streets', 0.42);
+  const { root: ground, quay, ledge } = makeGround(app, world, reflect);
   app.root.addChild(ground);
+  world.quaySpots = quay;
   pools(app, world, water);
-  light.apply(water);
-  await say('Putting up the city', 0.58);
-  const city = makeBuildings(app, world, reflect);
-  app.root.addChild(city);
-  await say('Setting the tables', 0.76);
-  const cafe = makeCafe(app, world);
-  const keep = [
-      [CAFE.x + 8, CAFE.z, 15],
-      [-137, -6, 9],
+  day.update(0.01, 17.6, 0);
+  await say('Planting the trees', 0.5);
+  const trees = new Plants(app, world, reflect),
+    cafe = makeCafe(app, world, lights),
+    promenade = makePromenade(app, world, reflect, ledge, trees, lights);
+  await say('Parking the cars', 0.6);
+  const keep = [[CAFE.x + 8, CAFE.z, 15], [-137, -6, 9], ...promenade.used],
+    props = makeProps(app, world, reflect, keep, trees, lights);
+  trees.finish();
+  await say('Mooring the yachts', 0.7);
+  const boats = makeBoats(
+    app,
+    world,
+    quay,
+    reflect,
+    [
+      [-134, -14, 20],
+      [-128, 20, 8],
     ],
-    boats = makeBoats(app, world, quay, reflect, [
-      [-134, -14, 24],
-      [-128, 20, 10],
-    ]),
-    props = makeProps(app, world, reflect, keep);
-  app.root.addChild(props.root);
-  await say('Waking everyone up', 0.9);
+    lights,
+  );
+  lights.build();
+  lights.pools(world);
+  await say('Starting the traffic', 0.78);
+  const traffic = new Traffic(app, world, reflect);
+  await say('Putting up the city', 0.84);
+  const start = startPoint(world, promenade),
+    built = (city = new Buildings(app, world, reflect));
+  void built;
+  while (city.update({ x: start[0], z: start[1] }, 1e9)) if (city.tick > 400) break;
+
+  await say('Waking everyone up', 0.94);
   const input = new Input(canvas),
     sound = new Sound(),
     player = new Player(app, world, people, cam, input);
   player.bounds = { x0: AREA.x0 + 12, z0: AREA.z0 + 12, x1: AREA.x1 - 12, z1: AREA.z1 - 12 };
-  player.place(...START);
-  const web = walkWeb(world, [-215, -210, 330, 290], START, [[CAFE.x + 6, CAFE.z, 9]]),
-    seat = (t, s, w, clip) => {
-      const q = cafe.tables[t] && cafe.tables[t].seats[s];
-      if (!q) return null;
-      q.taken = true;
-      return { ...q, who: w, clip };
-    };
-  const seated = [
-    seat(0, 0, 'f5', 'sit'),
-    seat(0, 1, 'b2', 'sitlook'),
-    seat(3, 1, 'fp2', 'sitlook'),
-    seat(5, 0, 'm3', 'sit'),
-    { ...cafe.barista, who: 'waiter', clip: 'idle' },
-  ].filter(Boolean);
-  const crowd = new Crowd(app, world, people, web, seated);
+  player.place(...start);
+  traffic.onHonk = (c, d) => sound.honk(d);
+  const web = walkWeb(
+    world,
+    [AREA.x0 + 14, AREA.z0 + 14, AREA.x1 - 14, AREA.z1 - 14],
+    [[CAFE.x + 6, CAFE.z, 9], ...promenade.used.map((u) => [u[0], u[1], u[2] * 0.72])],
+  );
+  const crowd = new Crowd(app, world, people, web, settle(cafe, promenade));
 
   let drink = null,
     sips = 0,
     sipping = 0,
     started = false,
-    t = 0;
-  const hud = new Hud(world, order);
-  const jetty = [505, -10],
-    casino = [318, -420];
+    t = 0,
+    hour = 17.6;
+  const hud = new Hud(world, order),
+    wheel = promenade.fair.wheel;
+  const casino = [300, -468],
+    gate = (promenade.gate = { x: wheel.x + Math.cos(wheel.yaw) * -3.6, z: wheel.z + Math.sin(wheel.yaw) * 3.6 });
+  if (world.sdf(world.low, gate.x, gate.z) > -1) {
+    gate.x = wheel.x + Math.cos(wheel.yaw) * 3.6;
+    gate.z = wheel.z - Math.sin(wheel.yaw) * 3.6;
+  }
   hud.marks = [
     { id: 'coffee', ...cafe.counter },
     { id: 'harbor', x: -133, z: -12 },
     { id: 'pool', x: -159, z: 45 },
-    { id: 'jetty', x: jetty[0], z: jetty[1] },
+    { id: 'wheel', ...gate },
     { id: 'casino', x: casino[0], z: casino[1] },
   ];
   function win(id, text) {
@@ -140,6 +188,7 @@ async function boot() {
   }
   function order(d) {
     hud.menu(false);
+    input.free = false;
     if (!d) return;
     if (player.cup) player.cup.destroy();
     hud.pay(d.price);
@@ -151,45 +200,64 @@ async function boot() {
     hud.drink(1);
     win('coffee', `${d.name}. Find yourself a table.`);
   }
+  const spots = [...cafe.tables.flatMap((T) => T.seats), ...promenade.seats, ...props.seats.map((s) => ({ ...s, bench: true }))];
   function freeSeat() {
     let b = null,
-      bd = 1.7;
-    for (const T of cafe.tables)
-      for (const s of T.seats) {
-        if (s.taken) continue;
-        const d = Math.hypot(s.x - player.x, s.z - player.z);
-        if (d < bd) {
-          bd = d;
-          b = s;
-        }
+      bd = 1.35;
+    for (const s of spots) {
+      if (s.taken || Math.abs(s.y - player.y) > 1) continue;
+      const d = Math.hypot(s.x - player.x, s.z - player.z);
+      if (d < bd) {
+        bd = d;
+        b = s;
       }
+    }
     return b;
   }
 
   function interact(dt) {
     const p = player,
       at = (q, d) => Math.hypot(q.x - p.x, q.z - p.z) < d;
-    let say = null,
+    let line = null,
       act = null;
     if (hud.menuOpen) {
-      if (!at(cafe.counter, 3)) hud.menu(false);
+      if (!at(cafe.counter, 3)) {
+        hud.menu(false);
+        input.free = false;
+      }
     } else if (p.state === 'walk') {
       if (at(cafe.counter, 1.9)) {
-        say = p.cup ? 'Order another' : 'See the menu';
-        act = () => hud.menu(true);
+        line = p.cup ? 'Order another' : 'See the menu';
+        act = () => {
+          input.free = true;
+          hud.menu(true);
+        };
+      } else if (at(gate, 3.4)) {
+        line = 'Ride the big wheel, €8';
+        act = () => {
+          hud.pay(8);
+          let low = null;
+          for (const c of promenade.fair.cabs) if (!low || c.getPosition().y < low.getPosition().y) low = c;
+          p.ride(low);
+          p.rideTime = 0;
+          hud.toast('Best seat in town.');
+        };
       } else {
         const s = freeSeat();
         if (s) {
-          say = 'Sit down';
+          line = 'Sit down';
           act = () => {
             p.sit(s);
             if (p.cup) hud.toast('Take your time.');
           };
         }
       }
+    } else if (p.state === 'ride') {
+      line = 'Get off';
+      act = () => p.leave(gate.x, gate.z, p.yaw);
     } else if (p.state === 'sit') {
       if (p.cup && sips < 4) {
-        say = sipping > 0 ? null : 'Take a sip';
+        line = sipping > 0 ? null : 'Take a sip';
         act =
           sipping > 0
             ? null
@@ -198,11 +266,11 @@ async function boot() {
                 sipping = 3.5;
               };
       } else {
-        say = 'Get up';
+        line = 'Get up';
         act = () => p.stand();
       }
     } else if (p.state === 'swim' && p.exit) {
-      say = 'Climb out';
+      line = 'Climb out';
       act = () => p.climbOut();
     }
     if (sipping > 0) {
@@ -222,7 +290,7 @@ async function boot() {
         if (sips >= 4) win('sit', 'Nothing else to do. Perfect.');
       }
     }
-    hud.prompt(say);
+    hud.prompt(line);
     if (input.use) {
       input.use = false;
       if (act) act();
@@ -233,18 +301,33 @@ async function boot() {
   let place = '',
     stroke = 0;
   function update(dt) {
-    dt = Math.min(dt, 0.05);
     t += dt;
+    const c = cam.getPosition();
+    hour += started ? dt * (input.fast ? 0.75 : 1 / 60) : dt / 400;
+    if (hour >= 72) hour -= 72;
+    const { night } = day.update(dt, hour % 24, t);
     if (!started) {
-      const a = -0.5 + t * 0.018;
-      cam.setPosition(-150 + Math.cos(a) * 34, 9 + Math.sin(t * 0.1), -30 + Math.sin(a) * 60);
-      cam.lookAt(20, 4, -80);
+      const a = 0.5 + t * 0.012;
+      cam.setPosition(-172 + Math.sin(a * 2) * 5, 13 + Math.sin(t * 0.09) * 1.5, -96 + t * 0.5);
+      cam.lookAt(-150, 7, 60);
       player.body.rig.play('idle');
       player.body.rig.update(dt);
       player.body.wrap.setPosition(player.x, player.y, player.z);
     } else {
+      input.edge(dt);
+      if (player.state === 'ride') {
+        const q = player.cabin.getPosition();
+        player.x = q.x;
+        player.y = q.y - 2.3;
+        player.z = q.z;
+        player.yaw = (promenade.fair.wheel.yaw || 0) + Math.PI;
+        player.rideTime += dt;
+        if (player.rideTime > 16) win('wheel', 'You can see all of it from up here.');
+      }
       player.update(dt);
       interact(dt);
+      hud.clock(hour);
+      if (night > 0.75) win('night', 'Monaco is better with the lights on.');
       for (const e of player.events) {
         sound.play(e);
         if (e.startsWith('splash')) {
@@ -270,12 +353,26 @@ async function boot() {
           1.5,
         );
       }
-      if (Math.hypot(player.x - jetty[0], player.z - jetty[1]) < 22) win('jetty', 'Open sea on one side, the whole city on the other.');
       if (Math.hypot(player.x - casino[0], player.z - casino[1]) < 26) win('casino', 'Look the part. That is half of it.');
       const wet = player.state === 'swim';
       water.swimmer(player.x, player.z, wet ? 0.45 + Math.min(1, player.speed * 0.5) : 0);
-      sound.update(dt, Math.max(0, 1 - Math.abs(world.sdf(world.land, player.x, player.z)) / 6));
       hud.minimap(player);
+      let near = 1e9,
+        cv = 0;
+      for (const q of traffic.cars) {
+        const d = Math.hypot(q.x - player.x, q.z - player.z);
+        if (d < near) {
+          near = d;
+          cv = q.v;
+        }
+      }
+      sound.update(
+        dt,
+        Math.max(0, 1 - Math.abs(world.sdf(world.land, player.x, player.z)) / 6),
+        Math.max(0, 1 - near / 38) * (0.3 + cv / 12),
+        Math.max(0, 1 - Math.hypot(player.x - promenade.fair.round.x, player.z - promenade.fair.round.z) / 55),
+        night,
+      );
       let best = 'Monaco',
         bd = 1;
       for (const [x, z, r, n] of PLACES) {
@@ -290,72 +387,218 @@ async function boot() {
         $('place').textContent = best;
       }
     }
-    crowd.update(dt, started ? player : { x: 1e9, z: 1e9 }, cam.getPosition());
-    boats.update(t, cam.getPosition());
+    const eye = started ? player : { x: start[0], z: start[1], y: null, look: null };
+    for (const q of traffic.cars) q.solid.fast = q.v > 1.5;
+    traffic.update(dt, started ? player : { x: -175, z: -60, y: 0 }, crowd.walkers, night);
+    crowd.update(dt, { x: eye.x, z: eye.z, y: started ? player.y : 0, look: eye.look }, c);
+    city.update(started ? player : { x: c.x, z: c.z }, started ? 4 : 8);
+    lights.update(dt, night, started ? player : c);
+    promenade.update(t);
+    trees.update(t);
+    boats.update(t, c);
     drops.update(dt);
     water.update(dt);
   }
 
   await Promise.all(pending);
-  const frame = effects(app, cam);
-  const tune = quality(app, frame, water, sun);
+  const frame = (day.frame = effects(app, cam)),
+    tune = quality(app, frame, water, day.sun);
   app.on('update', (dt) => {
-    // a slow frame counts as two, so the game keeps real time
-    if (dt > 0.05) update(Math.min(dt, 0.1) / 2);
-    update(dt > 0.05 ? Math.min(dt, 0.1) / 2 : dt);
+    const slow = dt > 0.05;
+    if (slow) update(Math.min(dt, 0.1) / 2);
+    update(slow ? Math.min(dt, 0.1) / 2 : dt);
     tune(dt);
   });
   app.start();
-  await say('Ready', 1);
+  await say('Ready', 1); // a slow frame counts as two, so the game keeps real time
   document.body.classList.add('ready');
   const go = () => {
     if (started) return;
     started = true;
     input.on = true;
+    input.lock();
     sound.start();
     document.body.classList.add('playing');
     hud.toast('Friday afternoon. No plans.');
   };
   $('start').addEventListener('click', go);
   Object.assign(window, {
-    game: { app, pc, world, player, cam, crowd, cafe, boats, props, city, hud, input, water, frame, sun, web, update, go, jetty, casino, order },
+    game: {
+      app,
+      pc,
+      world,
+      player,
+      cam,
+      crowd,
+      cafe,
+      boats,
+      props,
+      promenade,
+      city,
+      traffic,
+      trees,
+      lights,
+      hud,
+      input,
+      water,
+      frame,
+      day,
+      web,
+      update,
+      go,
+      casino,
+      gate,
+      order,
+      time: (h) => {
+        if (h != null) hour = h;
+        return hour;
+      },
+    },
   });
 }
 
-function light(app, water, reflect) {
-  const el = (25 * Math.PI) / 180,
-    az = (-42 * Math.PI) / 180,
-    S = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)],
-    color = [1, 0.86, 0.68],
-    horizon = makeSky(app, S, 1024, 512, { exp: 0.95, cover: 0.5, sky: 1.25 }),
-    q = new pc.Quat().setFromDirections(pc.Vec3.UP, new pc.Vec3(...S));
-  const sun = new pc.Entity('Sun');
-  sun.addComponent('light', {
-    type: 'directional',
-    color: new pc.Color(...color),
-    intensity: 2.8,
-    castShadows: true,
-    shadowDistance: 200,
-    numCascades: 3,
-    cascadeDistribution: 0.75,
-    shadowResolution: 2048,
-    shadowBias: 0.2,
-    normalOffsetBias: 0.08,
-    shadowType: pc.SHADOW_PCF3_32F,
+// on the promenade, by the flags, with the harbor on one side
+function startPoint(world, promenade) {
+  let b = promenade.path[0];
+  for (const p of promenade.path) if (Math.abs(p.z + 40) < Math.abs(b.z + 40)) b = p;
+  return [b.x - b.nx * 5.5, b.z - b.nz * 5.5, 0.12];
+}
+
+// who is sitting, serving and standing around, and where
+function settle(cafe, promenade) {
+  const r = mulberry32(12),
+    men = ['b2', 'm3', 'm12', 'm14', 'm16', 'm06', 'm10', 'm01'],
+    women = ['f5', 'fp2', 'f1', 'f8', 'f17', 'bf4', 'f3', 'f12', 'f15', 'bf3'],
+    pick = () => (r() < 0.5 ? men[Math.floor(r() * men.length)] : women[Math.floor(r() * women.length)]),
+    out = [{ ...cafe.barista, who: 'waiter', clip: 'idle' }];
+  for (const [t, s] of [
+    [0, 0],
+    [0, 1],
+    [3, 1],
+    [5, 0],
+  ]) {
+    const q = cafe.tables[t] && cafe.tables[t].seats[s];
+    if (q) {
+      q.taken = true;
+      out.push({ ...q, who: pick(), clip: r() < 0.5 ? 'sit' : 'sitlook' });
+    }
+  }
+  const near = [...promenade.seats].sort((a, b) => Math.hypot(a.x + 190, a.z + 40) - Math.hypot(b.x + 190, b.z + 40));
+  near
+    .filter(() => r() < 0.42)
+    .slice(0, 40)
+    .forEach((q) => {
+      q.taken = true;
+      out.push({ ...q, seat: q, seats: promenade.seats, who: pick(), clip: r() < 0.5 ? 'sit' : 'sitlook', reach: 66 });
+    });
+  promenade.fair.stalls.forEach((s, i) => {
+    out.push({ ...s, who: i % 3 ? pick() : 'waiter', clip: 'idle', reach: 55 });
+    if (i % 2 === 0) {
+      const [x, , z] = s.front,
+        a = s.yaw + Math.PI;
+      out.push(
+        { x: x + 0.5 * Math.cos(a), z: z - 0.5 * Math.sin(a), y: s.y, yaw: a + Math.PI / 2 - 0.5, who: pick(), clip: 'talk', reach: 60 },
+        {
+          x: x - 0.5 * Math.cos(a),
+          z: z + 0.5 * Math.sin(a),
+          y: s.y,
+          yaw: a - Math.PI / 2 + 0.4,
+          who: pick(),
+          clip: r() < 0.5 ? 'talk' : 'idle',
+          reach: 60,
+        },
+      );
+    }
   });
-  sun.setRotation(q);
-  app.root.addChild(sun);
-  const twin = new pc.Entity('Sun for reflections');
-  twin.addComponent('light', { type: 'directional', color: new pc.Color(...color), intensity: 2.4, castShadows: false, layers: [reflect.id] });
-  twin.setRotation(q);
-  app.root.addChild(twin);
-  const fog = horizon.map((v) => v * 0.82);
+  return out;
+}
+
+// the sun, the moon, and everything that changes with them
+function daylight(app, water, reflect, lights) {
+  const sky = new Sky(app),
+    mk = (name, o) => {
+      const e = new pc.Entity(name);
+      e.addComponent('light', { type: 'directional', ...o });
+      app.root.addChild(e);
+      return e;
+    };
+  const sun = mk('Sun', {
+      castShadows: true,
+      shadowDistance: 200,
+      numCascades: 3,
+      cascadeDistribution: 0.75,
+      shadowResolution: 2048,
+      shadowBias: 0.2,
+      normalOffsetBias: 0.08,
+      shadowType: pc.SHADOW_PCF3_32F,
+    }),
+    twin = mk('Sun for reflections', { castShadows: false, layers: [reflect.id] }),
+    q = new pc.Quat();
   app.scene.fog.type = pc.FOG_EXP2;
-  app.scene.fog.color = new pc.Color(...fog.map((v) => Math.pow(Math.min(1, v), 1 / 2.2)));
   app.scene.fog.density = 0.00013;
-  light.apply = (w) => w.light(S, [5.5, 4.4, 3.1], fog, 0.00013);
-  light.apply(water);
-  return sun;
+  let lit = -1;
+  return {
+    sun,
+    sky,
+    frame: null,
+    update(dt, hour, t) {
+      const { dir, deg, night } = sky.update(dt, hour, t),
+        dark = deg < -3.5,
+        D = dark ? sky.moon : dir,
+        c = Sky.tint(deg),
+        up = smooth(-1.5, 5, deg),
+        m = Math.max(...c),
+        I = dark ? 0.6 * smooth(-3.5, -8, deg) : 3.3 * up * (0.4 + 0.6 * m),
+        col = dark ? [0.66, 0.77, 1] : c.map((v) => v / m);
+      q.setFromDirections(pc.Vec3.UP, new pc.Vec3(...D));
+      for (const l of [sun, twin]) {
+        l.setRotation(q);
+        l.light.color = new pc.Color(...col);
+      }
+      sun.light.intensity = I;
+      twin.light.intensity = I * 0.85;
+      sun.enabled = twin.enabled = I > 0.01;
+      const fog = sky.haze(deg, night);
+      app.scene.fog.color = new pc.Color(...fog.map((v) => Math.pow(clamp(v, 0, 1), 1 / 2.2)));
+      app.scene.fog.density = lerp(0.00013, 0.00022, night);
+      app.scene.exposure = lerp(0.92, 2.1, night);
+      app.scene.skyboxIntensity = lerp(1.45, 2.4, smooth(14, 0, deg)) + 2.4 * night;
+      water.light(
+        D,
+        col.map((v, i) => v * I * [1.9, 1.7, 1.5][i]),
+        fog,
+        app.scene.fog.density,
+        lerp(1, 0.035, night),
+      );
+      const n = Math.round(smooth(0.25, 0.8, night) * 20);
+      if (n !== lit) {
+        lit = n;
+        const k = n / 20;
+        for (const b of lights.bulbs) {
+          b.emissiveIntensity = b.big ? lerp(0.25, 2.6, k) : lerp(0.15, 4, k);
+          b.update();
+        }
+        for (const b of lights.signs) {
+          b.emissiveIntensity = lerp(0.08, 0.55, k);
+          b.update();
+        }
+        const S = city && city.signMaterial;
+        if (S) {
+          S.emissiveIntensity = lerp(0.03, 0.5, k);
+          S.update();
+        }
+      }
+      const f = this.frame;
+      if (f && Math.abs((this.bloom || 0) - night) > 0.04) {
+        this.bloom = night;
+        f.bloom.intensity = lerp(0.014, 0.05, night);
+        f.grading.saturation = lerp(1.02, 1.08, night);
+        f.grading.contrast = lerp(1.1, 1.04, night);
+        f.update();
+      }
+      return { deg, night };
+    },
+  };
 }
 
 function pools(app, world, water) {
@@ -382,10 +625,12 @@ function splashes(app) {
     D = Array.from({ length: N }, () => ({ l: 0 })),
     m = new pc.Mesh(app.graphicsDevice),
     P = new Float32Array(N * 12),
-    I = [];
-  for (let i = 0; i < N; i++) I.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
-  const U = [];
-  for (let i = 0; i < N; i++) U.push(0, 0, 1, 0, 1, 1, 0, 1);
+    I = [],
+    U = [];
+  for (let i = 0; i < N; i++) {
+    I.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+    U.push(0, 0, 1, 0, 1, 1, 0, 1);
+  }
   m.clear(true);
   m.setPositions(P);
   m.setUvs(0, U);
@@ -414,6 +659,7 @@ function splashes(app) {
   mi.cull = false;
   e.addComponent('render', { meshInstances: [mi], castShadows: false });
   app.root.addChild(e);
+  const cam = app.root.findByName('Camera');
   let next = 0,
     live = 0;
   return {
@@ -443,10 +689,9 @@ function splashes(app) {
       }
       e.enabled = true;
       live -= dt;
-      const c = app.root.findByName('Camera'),
-        r = c.right,
-        u = c.up,
-        q = c.getPosition();
+      const r = cam.right,
+        u = cam.up,
+        q = cam.getPosition();
       D.forEach((d, i) => {
         if (d.l > 0) {
           d.vy -= 9.8 * dt;
@@ -481,8 +726,8 @@ function effects(app, cam) {
     f.rendering.samples = 4;
     f.rendering.sharpness = 0.25;
     f.ssao.type = pc.SSAOTYPE_LIGHTING;
-    f.ssao.intensity = 0.35;
-    f.ssao.radius = 1.6;
+    f.ssao.intensity = 0.3;
+    f.ssao.radius = 1.1;
     f.ssao.samples = 8;
     f.ssao.scale = 0.5;
     f.bloom.intensity = 0.015;
@@ -492,9 +737,9 @@ function effects(app, cam) {
     f.vignette.outer = 1.2;
     f.grading.enabled = true;
     f.grading.contrast = 1.1;
-    f.grading.saturation = 1;
-    f.grading.brightness = 1.04;
-    f.grading.tint = new pc.Color(1.03, 1, 0.95);
+    f.grading.saturation = 1.02;
+    f.grading.brightness = 1.02;
+    f.grading.tint = new pc.Color(1.02, 1, 0.97);
     f.update();
     return f;
   } catch (e) {
@@ -510,8 +755,8 @@ function quality(app, frame, water, sun) {
     best = Math.min(devicePixelRatio, 1.5),
     L = sun.light;
   const levels = [
-    { ratio: 1.3, every: 2, cascades: 3, distance: 200, effects: true },
-    { ratio: 1, every: 3, cascades: 2, distance: 130, effects: true },
+    { ratio: 1.3, every: 2, cascades: 3, distance: 190, effects: true },
+    { ratio: 1, every: 3, cascades: 2, distance: 120, effects: true },
     { ratio: 0.85, every: 4, cascades: 1, distance: 60, effects: false },
     { ratio: 0.65, every: 6, cascades: 1, distance: 40, effects: false },
   ];

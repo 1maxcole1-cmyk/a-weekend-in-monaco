@@ -22,6 +22,7 @@ export async function loadClips(base) {
 }
 export const clip = (n) => CLIPS[n];
 
+const GAIT = new Set(['walk', 'stroll', 'run', 'brisk', 'brisk2', 'jog', 'sprint', 'cool', 'fwalk', 'fstroll', 'fbrisk']);
 const UPPER = /Spine|Neck|Head|Clavicle|Arm|Forearm|Hand|Finger/,
   ARM_R = /R (Clavicle|UpperArm|Forearm|Hand|Finger)/;
 
@@ -47,8 +48,10 @@ export class Rig {
     if (this.cur && this.cur.name === name) return;
     this.prev = this.cur;
     this.cur = { name, c: CLIPS[name], t };
-    this.mix = this.prev ? 0 : 1;
+    this.mix = this.prev && fade ? 0 : 1;
     this.fade = fade;
+    this.locked = this.prev && GAIT.has(name) && GAIT.has(this.prev.name); // keep the feet in step when a walk turns into a run
+    if (this.locked) this.cur.t = ((this.prev.t % this.prev.c.length) / this.prev.c.length) * this.cur.c.length;
   }
   overlay(name, mask, t = 0) {
     this.over = name ? { c: CLIPS[name], t, mask: this.masks[mask], w: 0, out: false, hold: false } : null;
@@ -109,7 +112,7 @@ export class Rig {
   update(dt, rate = 1) {
     if (!this.cur) return;
     this.cur.t += dt * rate;
-    if (this.prev) this.prev.t += dt * rate;
+    if (this.prev) this.prev.t = this.locked ? ((this.cur.t % this.cur.c.length) / this.cur.c.length) * this.prev.c.length : this.prev.t + dt * rate;
     if (this.mix < 1) this.mix = Math.min(1, this.mix + (this.fade ? dt / this.fade : 1));
     if (this.prev && this.mix < 1) {
       this.sample(this.prev, 1);
@@ -188,46 +191,91 @@ export function makePerson(res) {
   return { wrap, rig, model: e };
 }
 
-// People out for a stroll. They walk between points that can see each other, so nobody walks through a wall
+const WOMEN = new Set(['f1', 'f8', 'f17', 'f5', 'fp2', 'bf4', 'f3', 'f12', 'f15', 'fp1', 'bf3']);
+const WALKERS = [
+  'm16',
+  'f8',
+  'b2',
+  'f1',
+  'm12',
+  'f17',
+  'm3',
+  'fp2',
+  'f5',
+  'bf4',
+  'm06',
+  'f3',
+  'm10',
+  'f12',
+  'm14',
+  'f15',
+  'm01',
+  'fp1',
+  'bf3',
+  'm16',
+  'f8',
+  'm12',
+  'f3',
+  'm06',
+  'f17',
+  'm14',
+  'f12',
+  'm01',
+  'f5',
+  'b2',
+  'm10',
+  'fp2',
+  'bf4',
+  'm3',
+  'f1',
+  'f15',
+  'm16',
+  'fp1',
+  'm12',
+  'f8',
+];
+
+// People out for a stroll. They walk between points that can see each other, so nobody walks through a wall, and the
+// same few dozen always turn up wherever you are
 export class Crowd {
-  constructor(app, world, people, nodes, seated) {
+  constructor(app, world, people, nodes, fixed) {
     this.world = world;
     this.nodes = nodes;
     this.r = mulberry32(99);
     this.list = [];
-    this.app = app;
     const r = this.r;
-    const add = (res, female) => {
-      const p = makePerson(res);
+    const add = (who) => {
+      const p = makePerson(people[who]);
       app.root.addChild(p.wrap);
-      p.female = female;
+      p.female = WOMEN.has(who);
       p.t = r() * 10;
+      p.k = Math.floor(r() * 8);
       this.list.push(p);
       return p;
     };
-    for (const s of seated) {
-      const p = add(people[s.who], s.who[0] === 'f' || s.who === 'bf4');
+    for (const s of fixed) {
+      const p = add(s.who);
       p.fixed = true;
       p.wrap.setPosition(s.x, s.y, s.z);
       p.wrap.setEulerAngles(0, (s.yaw * 180) / Math.PI, 0);
       p.x = s.x;
       p.z = s.z;
+      p.y = s.y;
+      p.reach = s.reach || 75;
+      p.seat = s.seat;
+      p.seats = s.seats;
       p.rig.play((p.female && s.clip !== 'phone' ? 'f' : '') + s.clip, 0, r() * 12);
     }
-    const walkers = ['m16', 'f8', 'b2', 'f1', 'm12', 'f17', 'm3', 'fp2', 'f5', 'bf4', 'm16', 'f8', 'm12', 'f1', 'b2', 'f17'];
-    walkers.forEach((who, i) => {
-      const p = add(people[who], who[0] === 'f' || who === 'bf4'),
-        n = nodes[Math.floor((i / walkers.length) * nodes.length)];
-      p.x = n.x;
-      p.z = n.z;
-      p.at = n;
-      p.yaw = r() * 6.28;
-      p.pick = 0;
-      p.gait = r() < 0.45 ? 'stroll' : 'walk';
-      p.scale = 0.96 + r() * 0.08;
+    WALKERS.forEach((who) => {
+      const p = add(who),
+        g = r();
+      p.gait = g < 0.3 ? 'stroll' : g < 0.62 ? 'walk' : g < 0.86 ? 'brisk' : p.female ? 'walk' : 'cool';
+      p.scale = 0.95 + r() * 0.09;
       p.wrap.setLocalScale(p.scale, p.scale, p.scale);
-      this.next(p);
+      p.yaw = r() * 6.28;
+      p.x = p.z = 1e6;
     });
+    this.walkers = this.list.filter((p) => !p.fixed);
   }
 
   next(p) {
@@ -238,10 +286,10 @@ export class Crowd {
     }
     let best = null,
       bs = -1e9;
-    for (const n of L) {
+    for (const [n, crossing] of L) {
       const a = Math.atan2(n.x - p.x, n.z - p.z),
-        turn = Math.abs(((a - p.yaw + 9.42) % 6.283) - 3.14159),
-        s = -turn * 1.2 + this.r() * 2 - (n === p.last ? 3 : 0);
+        turn = Math.abs(((((a - p.yaw + Math.PI) % 6.28319) + 6.28319) % 6.28319) - Math.PI),
+        s = -turn * 1.2 + this.r() * 2 - (n === p.last ? 3 : 0) - (crossing ? 1.5 : 0);
       if (s > bs) {
         bs = s;
         best = n;
@@ -249,19 +297,67 @@ export class Crowd {
     }
     p.last = p.at;
     p.goal = best;
-    p.off = (this.r() - 0.5) * 1.6;
+  }
+
+  arrive(p, player, first) {
+    // step in somewhere nearby where you aren't looking
+    for (let k = 0; k < 30; k++) {
+      const n = this.nodes[Math.floor(this.r() * this.nodes.length)],
+        dx = n.x - player.x,
+        dz = n.z - player.z,
+        d = Math.hypot(dx, dz);
+      if (d > 105 || d < (first ? 6 : 34) || (d > 60 && k < 20 && this.r() < 0.55)) continue;
+      const seen = player.look && (dx * player.look.x + dz * player.look.z) / d > 0.55;
+      if (!first && seen && d < 80 && k < 24) continue;
+      p.x = n.x;
+      p.z = n.z;
+      p.y = null;
+      p.at = n;
+      p.yaw = this.r() * 6.28;
+      this.next(p);
+      return true;
+    }
+    return false;
+  }
+
+  // the people at the tables: when you walk on, they turn up on a terrace nearer to you
+  reseat(p, player, first) {
+    for (let k = 0; k < 24; k++) {
+      const q = p.seats[Math.floor(this.r() * p.seats.length)],
+        dx = q.x - player.x,
+        dz = q.z - player.z,
+        d = Math.hypot(dx, dz);
+      if (q.taken || d > 58 || d < (first ? 3 : 14)) continue;
+      if (!first && d < 45 && player.look && (dx * player.look.x + dz * player.look.z) / d > 0.55) continue;
+      p.seat.taken = false;
+      q.taken = true;
+      p.seat = q;
+      p.x = q.x;
+      p.y = q.y;
+      p.z = q.z;
+      p.wrap.setPosition(q.x, q.y, q.z);
+      p.wrap.setEulerAngles(0, (q.yaw * 180) / Math.PI, 0);
+      return;
+    }
   }
 
   update(dt, player, cam) {
+    const first = !this.started && player.y != null;
+    if (first) this.started = true;
     for (const p of this.list) {
       const dx = p.x - cam.x,
         dz = p.z - cam.z,
         d2 = dx * dx + dz * dz,
-        show = d2 < 150 * 150;
+        reach = p.fixed ? p.reach : 130,
+        show = d2 < reach * reach;
       if (p.wrap.enabled !== show) p.wrap.enabled = show;
-      if (!show && p.fixed) continue;
-      p.t += dt;
-      let rate = 1;
+      if (!show) {
+        if (player.y != null) {
+          if (!p.fixed) this.arrive(p, player, first);
+          else if (p.seat) this.reseat(p, player, first);
+        }
+        continue;
+      }
       if (!p.fixed) {
         const gx = p.goal.x - p.x,
           gz = p.goal.z - p.z,
@@ -272,83 +368,122 @@ export class Crowd {
         }
         let want = Math.atan2(gx, gz),
           stop = false;
-        for (const o of [player, ...this.list]) {
+        for (const o of [player, ...this.walkers]) {
           if (o === p) continue;
           const ox = o.x - p.x,
             oz = o.z - p.z,
             od = Math.hypot(ox, oz);
           if (od > 2.4 || od < 1e-3) continue;
-          const a = Math.atan2(ox, oz),
-            rel = ((a - p.yaw + 9.42478) % 6.28319) - 3.14159;
+          const rel = turnTo(Math.atan2(ox, oz), p.yaw);
           if (Math.abs(rel) < 1.1) {
             want = p.yaw + (rel > 0 ? -0.9 : 0.9);
             if (od < 0.75) stop = true;
           }
         }
-        const turn = ((want - p.yaw + 9.42478) % 6.28319) - 3.14159;
-        p.yaw += clamp(turn, -2.4 * dt, 2.4 * dt);
+        for (const c of this.world.moving) {
+          const ox = c.x - p.x,
+            oz = c.z - p.z;
+          if (ox * ox + oz * oz < 30 && c.fast && Math.abs(turnTo(Math.atan2(ox, oz), p.yaw)) < 1.2) stop = true;
+        }
+        p.yaw += clamp(turnTo(want, p.yaw), -2.4 * dt, 2.4 * dt);
         const g = (p.female ? 'f' : '') + p.gait,
           c = clip(g),
-          v = stop ? 0 : c.speed * p.scale;
+          v = stop ? 0 : c.speed * p.scale * 1.12;
         p.rig.play(stop ? (p.female ? 'fidle' : 'idle') : g, 0.3);
+        p.rate = stop ? 1 : 1.12;
         p.x += Math.sin(p.yaw) * v * dt;
         p.z += Math.cos(p.yaw) * v * dt;
-        if (d2 < 90 * 90) [p.x, p.z] = this.world.collide(p.x, p.z, 0.3, this.world.ground(p.x, p.z));
+        if (d2 < 70 * 70) {
+          const before = [p.x, p.z];
+          [p.x, p.z] = this.world.collide(p.x, p.z, 0.3, this.world.ground(p.x, p.z));
+          if (Math.hypot(p.x - before[0], p.z - before[1]) > 0.01) p.stuck = (p.stuck || 0) + dt;
+          if (p.stuck > 3) {
+            p.stuck = 0;
+            this.next(p);
+          }
+        }
         const y = this.world.ground(p.x, p.z);
         p.y = p.y == null ? y : lerp(p.y, y, 1 - Math.exp(-12 * dt));
         p.wrap.setPosition(p.x, p.y, p.z);
         p.wrap.setEulerAngles(0, (p.yaw * 180) / Math.PI, 0);
       }
-      if (!show) continue;
-      const skip = d2 > 60 * 60 ? 4 : d2 > 25 * 25 ? 2 : 1;
+      const skip = d2 > 55 * 55 ? 4 : d2 > 24 * 24 ? 2 : p.fixed && d2 > 100 ? 2 : 1;
       p.acc = (p.acc || 0) + dt;
-      p.k = (p.k || 0) + 1;
+      p.k++;
       if (p.k % skip) continue;
-      p.rig.update(p.acc, rate);
+      p.rig.update(p.acc, p.rate || 1);
       p.acc = 0;
     }
   }
 }
+const turnTo = (a, b) => ((((a - b + Math.PI) % 6.283185) + 6.283185) % 6.283185) - Math.PI;
 
-// a web of points on the pavements around the harbor, linked where the way between them is clear
-export function walkWeb(world, box, start, keepClear) {
+// a web of points on every pavement, linked where the way between them is clear
+export function walkWeb(world, box, keepClear) {
   const r = mulberry32(5),
     pts = [],
-    ok = (x, z, m) =>
-      world.sdf(world.land, x, z) > m + 0.5 &&
-      world.sdf(world.building, x, z) < -m &&
-      world.sdf(world.pool, x, z) < -m - 0.6 &&
-      world.sdf(world.green, x, z) < 0 &&
-      keepClear.every((k) => Math.hypot(k[0] - x, k[1] - z) > k[2]);
-  for (let i = 0; i < 9000 && pts.length < 420; i++) {
+    grid = new Map(),
+    C = 26,
+    key = (x, z) => Math.floor(x / C) * 7919 + Math.floor(z / C),
+    around = (x, z) => {
+      const o = [];
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++) {
+          const g = grid.get(key(x + i * C, z + j * C));
+          if (g) o.push(...g);
+        }
+      return o;
+    };
+  const ok = (x, z, m) => {
+    if (
+      world.sdf(world.land, x, z) < m + 0.5 ||
+      world.sdf(world.building, x, z) > -m ||
+      world.sdf(world.pool, x, z) > -m - 0.6 ||
+      world.sdf(world.green, x, z) > 0
+    )
+      return false;
+    const w = world.wallAt(x, z);
+    return !(w != null && Math.abs(w) < m + 0.2) && keepClear.every((k) => Math.hypot(k[0] - x, k[1] - z) > k[2] + m);
+  };
+  for (let i = 0; i < 60000 && pts.length < 2600; i++) {
     const x = lerp(box[0], box[2], r()),
       z = lerp(box[1], box[3], r());
-    if (!ok(x, z, 1) || world.sdf(world.road, x, z) > -1 || world.base(x, z) > 9) continue;
-    if (pts.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 49)) continue;
-    pts.push({ x, z, links: [] });
+    if (!ok(x, z, 0.7) || world.sdf(world.road, x, z) > -0.8) continue;
+    if (around(x, z).some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 30)) continue;
+    const p = { x, z, links: [] };
+    pts.push(p);
+    const k = key(x, z);
+    let g = grid.get(k);
+    if (!g) grid.set(k, (g = []));
+    g.push(p);
   }
   const clear = (a, b) => {
     const d = Math.hypot(b.x - a.x, b.z - a.z),
-      n = Math.ceil(d);
-    let road = 0;
-    for (let i = 0; i <= n; i++) {
+      n = Math.ceil(d * 1.3);
+    let road = 0,
+      y = world.ground(a.x, a.z);
+    for (let i = 1; i <= n; i++) {
       const x = lerp(a.x, b.x, i / n),
         z = lerp(a.z, b.z, i / n);
-      if (!ok(x, z, 0.5)) return false;
-      if (world.sdf(world.road, x, z) > -0.3 && ++road > 0) return false;
+      if (!ok(x, z, 0.45)) return 0;
+      const h = world.ground(x, z);
+      if (Math.abs(h - y) > 0.5) return 0;
+      y = h;
+      if (world.sdf(world.road, x, z) > 0) road += d / n;
     }
-    return true;
+    return road > 11 ? 0 : road > 0.4 ? 2 : 1;
   };
-  for (let i = 0; i < pts.length; i++)
-    for (let j = i + 1; j < pts.length; j++) {
-      const a = pts[i],
-        b = pts[j];
-      if (Math.hypot(a.x - b.x, a.z - b.z) < 24 && clear(a, b)) {
-        a.links.push(b);
-        b.links.push(a);
+  for (const a of pts)
+    for (const b of around(a.x, a.z)) {
+      if (b === a || a.links.some((q) => q[0] === b)) continue;
+      const d = Math.hypot(a.x - b.x, a.z - b.z);
+      if (d > 17) continue;
+      const c = clear(a, b);
+      if (c) {
+        a.links.push([b, c === 2]);
+        b.links.push([a, c === 2]);
       }
     }
-  // keep the ones connected to a good number of others
   const seen = new Set(),
     out = [];
   for (const p of pts) {
@@ -356,12 +491,12 @@ export function walkWeb(world, box, start, keepClear) {
     const L = [p];
     seen.add(p);
     for (let i = 0; i < L.length; i++)
-      for (const q of L[i].links)
+      for (const [q] of L[i].links)
         if (!seen.has(q)) {
           seen.add(q);
           L.push(q);
         }
-    if (L.length > 7) out.push(...L);
+    if (L.length > 9) out.push(...L);
   }
-  return out.sort((a, b) => Math.hypot(a.x - start[0], a.z - start[1]) - Math.hypot(b.x - start[0], b.z - start[1])).slice(0, 150);
+  return out;
 }

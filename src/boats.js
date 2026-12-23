@@ -1,5 +1,5 @@
 import * as pc from '../vendor/playcanvas.min.mjs';
-import { clamp, makeMaterial, mulberry32 } from './kit.js';
+import { MB, clamp, makeMaterial, mulberry32 } from './kit.js';
 
 // a motor yacht, 1 unit long (bow at +z), built from lofted shapes. tiers = number of decks
 function yachtMesh(dev, tiers) {
@@ -119,46 +119,129 @@ function yachtMesh(dev, tiers) {
     pole(-w * 0.5, z0 + 0.03, 0.005, y, y + 0.05, -0.025);
     pole(0, z0 + 0.01, 0.003, y, y + 0.11, -0.02);
   }
-  return [A, B].map((M) => {
-    const N = pc.calculateNormals(M.P, M.I),
-      m = new pc.Mesh(dev);
-    m.setPositions(M.P);
-    m.setNormals(N);
-    m.setColors32(new Uint8Array(M.C));
-    m.setIndices(M.I);
-    m.update(pc.PRIMITIVE_TRIANGLES);
-    return m;
-  });
+  return [A, B].map((M) => ({
+    p: M.P,
+    n: pc.calculateNormals(M.P, M.I),
+    c: M.C.map((v, i) => (i % 4 === 3 ? v : Math.pow(v / 255, 2.2) * 255)),
+    i: M.I,
+  }));
 }
+
+const toMesh = (dev, d) => {
+  const m = new pc.Mesh(dev);
+  m.setPositions(d.p);
+  m.setNormals(d.n);
+  m.setColors32(new Uint8Array(d.c));
+  m.setIndices(d.i.length && d.p.length / 3 > 65000 ? new Uint32Array(d.i) : d.i);
+  m.update(pc.PRIMITIVE_TRIANGLES);
+  return m;
+};
+const HULLS = [null, null, null, null, [0.1, 0.17, 0.3], [0.16, 0.36, 0.4], [0.42, 0.1, 0.1], [0.62, 0.55, 0.42]];
 
 const HARBOR = (x, z) => x > -190 && x < 500 && z > -330 && z < 285;
 
-// Fill the harbor: every free stretch of quay gets a boat, parked stern first like they do in the Med
-export function makeBoats(app, world, quay, reflect, keepClear) {
+// Fill the harbor. Small boats sit side by side along the pontoons, big ones back onto the quays, like they do in the Med
+export function makeBoats(app, world, quay, reflect, keepClear, lights) {
   const dev = app.graphicsDevice,
     root = new pc.Entity('Boats'),
-    r = mulberry32(21);
+    r = mulberry32(21),
+    boats = [],
+    layers = [pc.LAYERID_WORLD, reflect.id];
   const gel = makeMaterial({ gloss: 0.8, clearCoat: true });
-  gel.diffuse = new pc.Color(0.72, 0.73, 0.75);
+  gel.diffuse = new pc.Color(0.78, 0.79, 0.8);
   gel.update();
   const glass = makeMaterial({ gloss: 0.95, metal: 0.5 }),
-    kinds = [1, 2, 3].map((t) => yachtMesh(dev, t)),
-    boats = [];
-  const width = (len) => len * (len > 20 ? 0.196 : 0.28);
-  const put = (x, z, len, yaw) => {
-    const k = kinds[len > 42 ? 2 : len > 20 ? 1 : 0],
-      e = new pc.Entity('yacht');
-    e.addComponent('render', {
-      meshInstances: [new pc.MeshInstance(k[0], gel), new pc.MeshInstance(k[1], glass)],
-      castShadows: true,
-      layers: [pc.LAYERID_WORLD, reflect.id],
-    });
-    e.setLocalScale(len, len, len);
-    e.setLocalPosition(x, 0, z);
-    e.setLocalEulerAngles(0, (yaw * 180) / Math.PI, 0);
-    root.addChild(e);
-    const b = { e, x, z, len, yaw, phase: r() * 7, half: width(len) / 2 };
+    raw = [1, 2, 3].map((t) => yachtMesh(dev, t)),
+    kinds = raw.map((k) => k.map((d) => toMesh(dev, d))),
+    width = (len) => len * (len > 20 ? 0.196 : 0.28),
+    groups = new Map();
+  const put = (x, z, len, yaw, alone) => {
+    const b = { x, z, len, yaw, phase: r() * 7, half: width(len) / 2 };
     boats.push(b);
+    if (len > 20 || alone) {
+      const k = kinds[len > 42 ? 2 : len > 20 ? 1 : 0];
+      b.e = new pc.Entity('yacht');
+      b.e.addComponent('render', { meshInstances: [new pc.MeshInstance(k[0], gel), new pc.MeshInstance(k[1], glass)], castShadows: true, layers });
+      b.e.setLocalScale(len, len, len);
+      b.e.setLocalPosition(x, 0, z);
+      b.e.setLocalEulerAngles(0, (yaw * 180) / Math.PI, 0);
+      root.addChild(b.e);
+      if (!alone)
+        for (let i = 0; i < 5; i++) {
+          const t = -0.32 + i * 0.13;
+          for (const s of [-1, 1])
+            lights.glow(
+              x + Math.sin(yaw) * len * t + Math.cos(yaw) * b.half * s,
+              len * 0.085,
+              z + Math.cos(yaw) * len * t - Math.sin(yaw) * b.half * s,
+              0.6,
+              i % 2 ? [255, 224, 180] : [180, 220, 255],
+            );
+        }
+      return b;
+    }
+    // small ones are merged a row at a time
+    const id = Math.floor(x / 45) + ',' + Math.floor(z / 45);
+    let g = groups.get(id);
+    if (!g) groups.set(id, (g = { hull: new MB(), dark: new MB(), phase: r() * 6 }));
+    const tint = HULLS[Math.floor(r() * HULLS.length)],
+      sail = r() < 0.36,
+      sn = Math.sin(yaw),
+      cs = Math.cos(yaw),
+      roll = (r() - 0.5) * 0.05,
+      Q = (a, h, c) => [x + a * cs + c * sn, h, z - a * sn + c * cs];
+    raw[0].forEach((d, q) => {
+      const m = q ? g.dark : g.hull,
+        s0 = m.count;
+      for (let i = 0; i < d.p.length; i += 3) {
+        const a = d.p[i] * len,
+          h = d.p[i + 1] * len * (sail ? 0.82 : 1),
+          c = d.p[i + 2] * len;
+        m.p.push(...Q(a, h + a * roll, c));
+        m.n.push(d.n[i] * cs + d.n[i + 2] * sn, d.n[i + 1], -d.n[i] * sn + d.n[i + 2] * cs);
+        m.uv.push(0, 0);
+        const k = (i / 3) * 4,
+          low = tint && !q && h < len * 0.085;
+        m.c.push(low ? tint[0] * 255 : d.c[k], low ? tint[1] * 255 : d.c[k + 1], low ? tint[2] * 255 : d.c[k + 2], 255);
+      }
+      for (const v of d.i) m.i.push(v + s0);
+    });
+    if (sail) {
+      const H = len * (1.15 + r() * 0.3),
+        m = g.hull,
+        al = [150, 152, 154],
+        cl = [
+          [14, 32, 70],
+          [150, 146, 134],
+          [20, 60, 56],
+        ][Math.floor(r() * 3)],
+        deck = len * 0.12;
+      m.tube(Q(0, deck, len * 0.08), Q(H * roll, H, len * 0.06), 0.065, al, 7, 0.04);
+      m.tube(Q(0, deck + len * 0.1, len * 0.06), Q(0, deck + len * 0.105, -len * 0.33), 0.05, al, 6);
+      m.tube(Q(0, deck + len * 0.13, len * 0.05), Q(0, deck + len * 0.125, -len * 0.32), 0.14, cl, 8, 0.08);
+      for (const e of [
+        [0, len * 0.09, len * 0.47],
+        [0, len * 0.09, -len * 0.47],
+        [len * 0.12, deck, len * 0.04],
+        [-len * 0.12, deck, len * 0.04],
+      ])
+        m.tube(Q(...e), Q(H * roll, H * 0.98, len * 0.06), 0.011, [90, 92, 94], 4);
+      m.tube(Q(-len * 0.05, H * 0.62, len * 0.07), Q(len * 0.05, H * 0.62, len * 0.07), 0.02, al, 5);
+      if (r() < 0.35) lights.glow(...Q(H * roll, H + 0.1, len * 0.06), 0.5, [255, 240, 220]);
+    } else if (r() < 0.4) {
+      const m = g.hull,
+        cl = [
+          [232, 230, 222],
+          [20, 40, 76],
+          [50, 92, 96],
+        ][Math.floor(r() * 3)];
+      for (const a of [-1, 1])
+        for (const c of [-0.3, -0.05])
+          m.tube(Q(a * len * 0.09, len * 0.12, c * len), Q(a * len * 0.09, len * 0.27, c * len), 0.02, [150, 152, 154], 5);
+      const p = Q(0, len * 0.275, -len * 0.17);
+      m.box(p[0], p[1], p[2], len * 0.21, 0.05, len * 0.3, cl, yaw);
+    }
+    if (r() < 0.12) lights.glow(...Q(0, len * 0.2, -len * 0.1), 0.6, [255, 206, 140]);
     return b;
   };
   // nothing but water under the whole hull, and no other boat
@@ -180,50 +263,73 @@ export function makeBoats(app, world, quay, reflect, keepClear) {
     }
     return true;
   };
-  const spots = quay.filter((q) => HARBOR(q.x, q.z));
-  for (let i = spots.length - 1; i > 0; i--) {
+  const spots = quay.filter((q) => HARBOR(q.x, q.z)),
+    mixed = spots.slice();
+  for (let i = mixed.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
-    [spots[i], spots[j]] = [spots[j], spots[i]];
+    [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
   }
+  const inner = (q) => q.pier || (q.x > -132 && q.x < -20 && q.z > -110 && q.z < 215),
+    row = spots
+      .filter(inner)
+      .sort(
+        (a, b) =>
+          Math.round(Math.atan2(a.nx, a.nz) * 2.5) - Math.round(Math.atan2(b.nx, b.nz) * 2.5) ||
+          Math.round((a.x * a.nx + a.z * a.nz) / 5) - Math.round((b.x * b.nx + b.z * b.nz) / 5) ||
+          a.x * -a.nz + a.z * a.nx - (b.x * -b.nz + b.z * b.nx),
+      );
   const place = (list, size, limit) => {
-    let n = 0;
+    let n = 0,
+      len = 0;
     for (const q of list) {
       if (n >= limit) break;
       if (keepClear.some((k) => Math.hypot(k[0] - q.x, k[1] - q.z) < k[2])) continue;
-      const len = size(q);
+      len = len || size(q);
       if (!len) continue;
-      const gap = len * 0.5 + 1.4,
+      const gap = len * 0.5 + 0.9,
         x = q.x + q.nx * gap,
         z = q.z + q.nz * gap,
-        yaw = Math.atan2(q.nx, q.nz);
+        yaw = Math.atan2(q.nx, q.nz) + (r() < 0.25 && len < 20 ? Math.PI : 0);
       if (fits(x, z, len, yaw)) {
         put(x, z, len, yaw);
         n++;
-      }
+        len = 0;
+      } else if (r() < 0.25) len = 0;
     }
   };
-  place(spots, (q) => (q.x > 150 && !q.pier ? 44 + r() * 20 : 0), 9);
-  place(spots, (q) => (q.x > -60 && !q.pier ? 24 + r() * 14 : 0), 16);
-  place(spots, (q) => (q.pier ? 12 + r() * 10 : 0), 60);
-  place(spots, () => 7 + r() * 5, 90);
+  place(mixed, (q) => (q.x > 150 && !q.pier ? 44 + r() * 20 : 0), 9);
+  place(mixed, (q) => (q.x > -30 && !inner(q) ? 24 + r() * 14 : 0), 16);
+  place(row, () => 8 + r() * 6.5, 400);
+  place(mixed, () => 6.5 + r() * 5, 60);
   for (const [x, z, len, yaw] of [
     [640, 120, 62, 0.5],
     [760, -260, 38, 2.2],
     [560, 420, 26, 1.1],
   ])
     put(x, z, len, yaw);
-  for (const b of boats) world.solids.push({ x: b.x, z: b.z, yaw: b.yaw, len: b.len * 0.5 - b.half * 0.9, r: b.half * 0.95, top: 99 });
+  for (const g of groups.values()) {
+    g.e = new pc.Entity('small boats');
+    g.e.addComponent('render', {
+      meshInstances: [new pc.MeshInstance(g.hull.toMesh(dev), gel), new pc.MeshInstance(g.dark.toMesh(dev), glass)],
+      castShadows: true,
+      layers,
+    });
+    root.addChild(g.e);
+  }
+  for (const b of boats) world.addSolid({ x: b.x, z: b.z, yaw: b.yaw, len: b.len * 0.5 - b.half * 0.9, r: b.half * 0.95, top: 99 });
   // a few under way outside the harbor
   const movers = [
     [720, 330, 46, -2.2, 5],
     [900, 60, 60, -1.1, 4],
     [700, 620, 14, 2.5, 9],
-  ].map(([x, z, len, yaw, v]) => ({ ...put(x, z, len, yaw), v }));
+  ].map(([x, z, len, yaw, v]) => ({ ...put(x, z, len, yaw, true), v }));
   app.root.addChild(root);
   return {
     count: boats.length,
     update(t, cam) {
+      for (const g of groups.values()) g.e.setLocalPosition(0, Math.sin(t * 0.9 + g.phase) * 0.035, 0);
       for (const b of boats) {
+        if (!b.e) continue;
         const d = (b.x - cam.x) ** 2 + (b.z - cam.z) ** 2;
         if (d > 40000) continue;
         const k = 8 / b.len;

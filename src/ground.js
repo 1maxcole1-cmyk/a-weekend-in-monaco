@@ -36,14 +36,16 @@ export function makeGround(app, world, reflect) {
   const root = new pc.Entity('Ground'),
     tiles = new Map(),
     quay = [],
-    names = ['road', 'paving', 'grass', 'sand', 'wood', 'pool'];
+    names = ['road', 'paving', 'plaza', 'grass', 'sand', 'wood', 'pool'],
+    ledge = [];
+  let low = false; // which level we are building
   const tile = (name, x, z) => {
     const k = name + Math.floor(x / TILE) + ',' + Math.floor(z / TILE);
     let t = tiles.get(k);
     if (!t) tiles.set(k, (t = { name, m: new MB() }));
     return t.m;
   };
-  const H = (x, z) => world.base(x, z),
+  const H = (x, z) => world.level(x, z, low),
     normal = (x, z) => {
       const e = 1.5,
         a = H(x - e, z) - H(x + e, z),
@@ -51,7 +53,7 @@ export function makeGround(app, world, reflect) {
         l = Math.hypot(a, 2 * e, b);
       return [a / l, (2 * e) / l, b / l];
     };
-  const UV = { road: 3.2, paving: 2.6, grass: 3, sand: 4, wood: 2.4, pool: 1 },
+  const UV = { road: 3.2, paving: 2.4, plaza: 2.6, grass: 3, sand: 4, wood: 2.4, pool: 1 },
     white = [255, 255, 255];
   const flat = (name, poly, dy) => {
     const m = tile(name, poly[0][0], poly[0][1]),
@@ -82,21 +84,35 @@ export function makeGround(app, world, reflect) {
         ];
       })(),
     );
-  const kerbs = new MB(),
+  // a strip of pale granite along the top of every kerb
+  const curb = (a, b) => {
+    const gx = world.sdf(world.road, a[0] + 0.4, a[1]) - world.sdf(world.road, a[0] - 0.4, a[1]),
+      gz = world.sdf(world.road, a[0], a[1] + 0.4) - world.sdf(world.road, a[0], a[1] - 0.4),
+      l = Math.hypot(gx, gz) || 1,
+      w = 0.2,
+      o = (p, k) => [p[0] - (gx / l) * k, H(p[0], p[1]) + KERB + 0.012, p[1] - (gz / l) * k];
+    const c = [o(a, -0.01), o(b, -0.01), o(b, w), o(a, w)],
+      up = (c[1][2] - c[0][2]) * (c[3][0] - c[0][0]) - (c[1][0] - c[0][0]) * (c[3][2] - c[0][2]) > 0;
+    if (up) kerbs.quad(...c, [186, 182, 172]);
+    else kerbs.quad(c[1], c[0], c[3], c[2], [186, 182, 172]);
+  };
+  const walls = new MB(),
+    kerbs = new MB(),
     quays = new MB(),
     tilesMb = new MB(),
     top = (p) => H(p[0], p[1]) + KERB;
 
   const nx = (AREA.x1 - AREA.x0) / CELL + 1,
     nz = (AREA.z1 - AREA.z0) / CELL + 1,
-    F = ['land', 'road', 'green', 'sand', 'pool', 'building', 'pier'].map(() => new Float32Array(nx * nz));
+    NAMES = ['land', 'road', 'green', 'sand', 'pool', 'low', 'plaza'],
+    F = [...NAMES, 'building', 'pier'].map(() => new Float32Array(nx * nz));
   for (let j = 0; j < nz; j++)
     for (let i = 0; i < nx; i++) {
       const x = AREA.x0 + i * CELL,
         z = AREA.z0 + j * CELL,
         k = j * nx + i;
-      ['land', 'road', 'green', 'sand', 'pool', 'building'].forEach((n, q) => (F[q][k] = world.sdf(world[n], x, z)));
-      F[6][k] = world.pier[clamp(Math.round(z - world.z0), 0, world.n - 1) * world.n + clamp(Math.round(x - world.x0), 0, world.n - 1)] ? 1 : -1;
+      [...NAMES, 'building'].forEach((n, q) => (F[q][k] = world.sdf(world[n], x, z)));
+      F[8][k] = world.pier[clamp(Math.round(z - world.z0), 0, world.n - 1) * world.n + clamp(Math.round(x - world.x0), 0, world.n - 1)] ? 1 : -1;
     }
   // cells that an edge runs through get cut finer than the rest
   const cut = new Uint8Array(nx * nz),
@@ -104,28 +120,24 @@ export function makeGround(app, world, reflect) {
   for (let j = 0; j < nz - 1; j++)
     for (let i = 0; i < nx - 1; i++) {
       const c = corners(i, j);
-      if (Math.abs(F[1][c[0]]) < 1.2 || [0, 1, 2, 3, 4].some((n) => c.some((k) => F[n][k] >= 0 !== F[n][c[0]] >= 0))) cut[j * nx + i] = 1;
+      if (Math.abs(F[1][c[0]]) < 1.2 || [0, 1, 2, 3, 4, 5, 6].some((n) => c.some((k) => F[n][k] >= 0 !== F[n][c[0]] >= 0))) cut[j * nx + i] = 1;
     }
   for (let j = 0; j < nz - 1; j++)
     for (let i = 0; i < nx - 1; i++) {
       const c = corners(i, j);
-      if (c.every((k) => F[0][k] < 0) || c.every((k) => F[5][k] > 2.6)) continue;
+      if (c.every((k) => F[0][k] < 0) || c.every((k) => F[7][k] > 2.6)) continue;
       const v = c.map((k, q) => [
         AREA.x0 + (i + (q > 1 ? 1 : 0)) * CELL,
         AREA.z0 + (j + (q === 1 || q === 2 ? 1 : 0)) * CELL,
-        F[0][k],
-        F[1][k],
-        F[2][k],
-        F[3][k],
-        F[4][k],
+        ...NAMES.map((_, n) => F[n][k]),
       ]);
-      const pier = c.some((k) => F[6][k] > 0),
-        same = (q) => q.every((p) => [2, 3, 4, 5, 6].every((n) => p[n] >= 0 === q[0][n] >= 0)),
+      const pier = c.some((k) => F[8][k] > 0),
+        same = (q) => q.every((p) => [2, 3, 4, 5, 6, 7, 8].every((n) => p[n] >= 0 === q[0][n] >= 0)),
         pieces = [];
       const g = (a, b) => {
           const x = v[0][0] + a,
             z = v[0][1] + b;
-          return [x, z, ...['land', 'road', 'green', 'sand', 'pool'].map((n) => world.sdf(world[n], x, z))];
+          return [x, z, ...NAMES.map((n) => world.sdf(world[n], x, z))];
         },
         h = CELL / 2,
         near = (a, b) => cut[(j + b) * nx + i + a];
@@ -147,8 +159,9 @@ export function makeGround(app, world, reflect) {
             else pieces.push([q[0], q[1], q[2]], [q[0], q[2], q[3]]);
           }
       for (const tri of pieces) {
-        const [land, , shore] = split(tri, 2);
-        if (!land) continue;
+        const [all, , shore] = split(tri, 2);
+        if (!all) continue;
+        low = all.some((p) => p[7] > 0);
         if (shore) {
           let [a, b] = shore;
           const gx = world.sdf(world.land, a[0] + 0.5, a[1]) - world.sdf(world.land, a[0] - 0.5, a[1]),
@@ -159,39 +172,85 @@ export function makeGround(app, world, reflect) {
           quay.push({ x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, nx: -gx / l, nz: -gz / l, y: top(a), pier });
         }
         if (pier) {
-          flat('wood', land, KERB);
+          flat('wood', all, KERB);
           continue;
         }
-        const [road, rest, kerb] = split(land, 3);
-        if (road) flat('road', road, 0);
-        if (kerb) {
-          const [a, b] = kerb;
-          wall(kerbs, a, b, (p) => H(p[0], p[1]) - 0.05, top, [176, 172, 163]);
+        const [lower, upper, edge] = split(all, 7);
+        if (edge) {
+          // the promenade wall
+          const [a, b] = edge,
+            lo = world.level(a[0], a[1], true),
+            hi = world.level(a[0], a[1], false);
+          if (hi - lo > 0.05) {
+            const gx = world.sdf(world.low, a[0] + 0.5, a[1]) - world.sdf(world.low, a[0] - 0.5, a[1]),
+              gz = world.sdf(world.low, a[0], a[1] + 0.5) - world.sdf(world.low, a[0], a[1] - 0.5),
+              l = Math.hypot(gx, gz) || 1;
+            const flip = (b[0] - a[0]) * gz - (b[1] - a[1]) * gx > 0,
+              [p, q] = flip ? [b, a] : [a, b];
+            wall(
+              walls,
+              p,
+              q,
+              (o) => world.level(o[0], o[1], true) - 0.1,
+              (o) => world.level(o[0], o[1], false) + KERB,
+              [214, 200, 178],
+            );
+            ledge.push({
+              a: [a[0], a[1]],
+              b: [b[0], b[1]],
+              x: (a[0] + b[0]) / 2,
+              z: (a[1] + b[1]) / 2,
+              nx: gx / l,
+              nz: gz / l,
+              lo: lo + KERB,
+              hi: hi + KERB,
+            });
+          }
         }
-        if (!rest) continue;
-        const [pool, dry, rim] = split(rest, 6);
-        if (pool) flat('pool', pool, -1.5);
-        if (rim) wall(tilesMb, rim[0], rim[1], (p) => H(p[0], p[1]) - 1.5, top, [150, 205, 222]);
-        if (!dry) continue;
-        const [grass, hard] = split(dry, 4);
-        if (grass) flat('grass', grass, KERB);
-        if (!hard) continue;
-        const [sand, paving] = split(hard, 5);
-        if (sand) flat('sand', sand, KERB);
-        if (paving) flat('paving', paving, KERB);
+        for (const [land, lv] of [
+          [lower, true],
+          [upper, false],
+        ]) {
+          if (!land) continue;
+          low = lv;
+          const [road, rest, kerb] = split(land, 3);
+          if (road) flat('road', road, 0);
+          if (kerb) {
+            const [a, b] = kerb;
+            wall(kerbs, a, b, (p) => H(p[0], p[1]) - 0.05, top, [176, 172, 163]);
+            curb(a, b);
+          }
+          if (!rest) continue;
+          const [pool, dry, rim] = split(rest, 6);
+          if (pool) flat('pool', pool, -1.5);
+          if (rim) wall(tilesMb, rim[0], rim[1], (p) => H(p[0], p[1]) - 1.5, top, [150, 205, 222]);
+          if (!dry) continue;
+          const [grass, hard] = split(dry, 4);
+          if (grass) flat('grass', grass, KERB);
+          if (!hard) continue;
+          const [sand, paved] = split(hard, 5);
+          if (sand) flat('sand', sand, KERB);
+          if (!paved) continue;
+          const [plaza, walk] = split(paved, 8);
+          if (plaza) flat('plaza', plaza, KERB);
+          if (walk) flat('paving', walk, KERB);
+        }
       }
     }
 
   const M = {
     road: grime(skin(matte({ gloss: 0.3 }), 'asphalt', 0.9), 'road'),
-    paving: grime(skin(matte({ gloss: 0.3 }), 'paving', 0.9), 'ground'),
+    paving: grime(skin(matte({ gloss: 0.3 }), 'asphalt', 0.7), 'tarmac'), // Monaco's pavements are dark red tarmac
+    plaza: grime(skin(matte({ gloss: 0.3 }), 'paving', 0.9), 'ground'),
     grass: grime(skin(matte({ gloss: 0.1 }), 'grass', 0.8), 'ground'),
     sand: grime(matte({ gloss: 0.1 }), 'ground'),
     wood: grime(matte({ gloss: 0.25 }), 'planks'),
     pool: grime(matte({ gloss: 0.5 }), 'tiles'),
   };
-  M.road.diffuse = new pc.Color(1.55, 1.52, 1.46);
-  M.paving.diffuse = new pc.Color(1.34, 1.29, 1.22);
+  M.road.diffuse = new pc.Color(1.45, 1.45, 1.46);
+  M.paving.diffuse = new pc.Color(1.72, 1.55, 1.46);
+  M.plaza.diffuse = new pc.Color(1.16, 1.11, 1.04);
+  M.grass.diffuse = new pc.Color(0.62, 0.72, 0.5);
   M.sand.diffuse = new pc.Color(0.62, 0.54, 0.42);
   M.wood.diffuse = new pc.Color(0.42, 0.32, 0.22);
   M.pool.diffuse = new pc.Color(0.35, 0.72, 0.85);
@@ -203,14 +262,15 @@ export function makeGround(app, world, reflect) {
     ['kerbs', kerbs, grime(matte({ gloss: 0.3 }), 'ground')],
     ['quays', quays, stone],
     ['pool walls', tilesMb, M.pool],
+    ['promenade wall', walls, grime(skin(matte({ gloss: 0.25 }), 'stucco', 0.7), 'wallface')],
   ]) {
-    const e = meshEntity(app, n, lin(m), t, { uv: true, castShadows: n === 'quays' });
-    if (n === 'quays') e.render.layers = both;
+    const e = meshEntity(app, n, lin(m), t, { uv: true, castShadows: n === 'quays' || n === 'promenade wall' });
+    if (n === 'quays' || n === 'promenade wall') e.render.layers = both;
     root.addChild(e);
   }
   root.addChild(meshEntity(app, 'paint', lin(paint(world)), grime(matte({ gloss: 0.35 }), 'paint'), {}));
   distance(app, world, root, both);
-  return { root, quay };
+  return { root, quay, ledge };
 }
 
 // lane lines and zebra crossings

@@ -8,8 +8,9 @@ export const GOALS = [
   { id: 'sit', text: 'Sit down and finish it' },
   { id: 'harbor', text: 'Jump in the harbor' },
   { id: 'pool', text: 'Swim in the big pool' },
-  { id: 'jetty', text: 'Walk out along the jetty' },
+  { id: 'wheel', text: 'Ride the big wheel' },
   { id: 'casino', text: 'Go up and see the casino' },
+  { id: 'night', text: 'Stay out until it gets dark' },
 ];
 
 export class Hud {
@@ -157,6 +158,14 @@ export class Hud {
     $('menu').classList.toggle('show', open);
     if (open && document.pointerLockElement) document.exitPointerLock();
   }
+  clock(hour) {
+    const d = ['Friday', 'Saturday', 'Sunday'][Math.floor(hour / 24) % 3],
+      h = Math.floor(hour) % 24,
+      m = Math.floor((hour % 1) * 12) * 5,
+      t = `${d} ${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+    if (t !== this.time) $('clock').textContent = this.time = t;
+  }
+
   drink(level) {
     const e = $('drink');
     e.classList.toggle('show', level != null);

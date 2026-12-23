@@ -1,6 +1,6 @@
 import bpy,os,glob,sys,io,contextlib,cv2,numpy as np
 R='raw/rb/Assets/Avatars/'
-L=[('player','Adults/Male_Adult_08',1024),('swim','Professions/Sports_Male_01',1024)]+[(n,p,512) for n,p in [('m16','Adults/Male_Adult_16'),('m12','Adults/Male_Adult_12'),('m3','Adults/Male_Adult_03'),('f1','Adults/Female_Adult_01'),('f8','Adults/Female_Adult_08'),('f17','Adults/Female_Adult_17'),('f5','Adults/Female_Adult_05'),('fp2','Adults/Female_Party_02'),('b2','Professions/Business_Male_02'),('bf4','Professions/Business_Female_04'),('waiter','Professions/Business_Male_06')]]
+L=[('player','Adults/Male_Adult_08',1024),('swim','Professions/Sports_Male_01',1024)]+[(n,p,512) for n,p in [('m16','Adults/Male_Adult_16'),('m12','Adults/Male_Adult_12'),('m3','Adults/Male_Adult_03'),('f1','Adults/Female_Adult_01'),('f8','Adults/Female_Adult_08'),('f17','Adults/Female_Adult_17'),('f5','Adults/Female_Adult_05'),('fp2','Adults/Female_Party_02'),('b2','Professions/Business_Male_02'),('bf4','Professions/Business_Female_04'),('waiter','Professions/Business_Male_06'),('m06','Adults/Male_Adult_06'),('m10','Adults/Male_Adult_10'),('m14','Adults/Male_Adult_14'),('m01','Adults/Male_Adult_01'),('f3','Adults/Female_Adult_03'),('f12','Adults/Female_Adult_12'),('f15','Adults/Female_Adult_15'),('fp1','Adults/Female_Party_01'),('bf3','Professions/Business_Female_03')]]
 out='people/'
 only=sys.argv[1:]
 for name,p,sz in L:

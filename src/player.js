@@ -39,6 +39,8 @@ export class Player {
   }
 
   place(x, z, yaw) {
+    this.state = 'walk';
+    this.swim = 0;
     this.x = x;
     this.z = z;
     this.y = this.world.ground(x, z);
@@ -78,46 +80,78 @@ export class Player {
 
   update(dt) {
     this.t += dt;
-    const i = this.input;
+    const i = this.input,
+      looked = Math.abs(i.lookX) + Math.abs(i.lookY) > 0.0005;
+    this.sinceLook = looked ? 0 : (this.sinceLook ?? 9) + dt;
     this.camYaw = wrapAngle(this.camYaw - i.lookX);
     this.camPitch = clamp(this.camPitch - i.lookY, -1.15, 0.75);
     this.camDist = clamp(this.camDist * (1 + i.zoom), 1.8, 9);
-    i.lookX = i.lookY = i.zoom = 0;
     const mx = i.x,
       mz = i.y,
-      push = Math.min(1, Math.hypot(mx, mz)),
-      want = push > 0.1 ? this.camYaw + Math.atan2(-mx, mz) : null;
+      push = Math.min(1, Math.hypot(mx, mz));
+    let want = null;
+    if (push > 0.1) {
+      // Pick a direction when a key goes down, then keep walking that way while the camera swings around behind you
+      const combo = i.analog ? 'stick' : mx + ',' + mz;
+      if (combo !== this.combo || i.analog) {
+        this.combo = combo;
+        this.heading = this.camYaw + Math.atan2(-mx, mz);
+      } else this.heading -= i.lookX;
+      want = this.heading;
+      const off = wrapAngle(want - this.camYaw),
+        lazy = i.analog ? 0.9 * Math.min(1, Math.abs(off)) : 2.7;
+      if (this.sinceLook > 0.45 && this.state !== 'sit' && this.state !== 'ride') {
+        this.follow = lerp(this.follow || 0, 1, 1 - Math.exp(-4 * dt));
+        this.camYaw = wrapAngle(this.camYaw + off * (1 - Math.exp(-lazy * this.follow * dt)));
+        this.camPitch = lerp(this.camPitch, this.state === 'swim' ? -0.2 : -0.1, 1 - Math.exp(-0.5 * dt));
+      } else this.follow = 0;
+    } else {
+      this.combo = null;
+      this.follow = 0;
+    }
+    i.lookX = i.lookY = i.zoom = 0;
     if (this.state === 'walk' || this.state === 'fall') this.walk(dt, push, want);
     else if (this.state === 'swim') this.swimming(dt, push, want);
     else if (this.state === 'sit') this.sitting(dt, push);
     else if (this.state === 'climb') this.climbing(dt);
+    else if (this.state === 'ride') this.input.jump = false;
     const b = this.body;
     b.wrap.setPosition(this.x, this.y, this.z);
     b.wrap.setEulerAngles(0, (this.yaw * 180) / Math.PI, 0);
     b.rig.update(dt, this.rate || 1);
     this.pose(dt);
     if (this.cup && this.steady) this.level();
+    this.look = { x: Math.sin(this.camYaw), z: Math.cos(this.camYaw) };
     this.view(dt);
   }
 
   walk(dt, push, want) {
     const w = this.world,
-      i = this.input,
-      top = i.run ? 5.4 : 1.75,
+      i = this.input;
+    this.going = push > 0.1 ? (this.going || 0) + dt : 0; // a stroll that turns into a jog if you keep going, or a sprint with Shift
+    const top = i.run ? 6.6 : this.cup ? 2.3 : lerp(2.3, 3.7, clamp((this.going - 1.1) / 0.8, 0, 1)),
       goal = push > 0.1 ? top * Math.min(1, push * 1.1) : 0;
-    this.speed += clamp(goal - this.speed, -14 * dt, 9 * dt);
+    this.speed += clamp(goal - this.speed, -15 * dt, 8.5 * dt);
+    let turn = 0;
     if (want != null) {
       const d = wrapAngle(want - this.yaw);
-      this.yaw += clamp(d, -11 * dt, 11 * dt) * Math.min(1, 0.35 + Math.abs(d));
+      turn = clamp(d * 9, -9.5, 9.5) * dt;
+      if (Math.abs(turn) > Math.abs(d)) turn = d;
+      this.yaw = wrapAngle(this.yaw + turn);
+      if (Math.abs(d) > 1.9 && this.speed > 1.5) this.speed *= 1 - 5 * dt;
     }
+    this.lean = lerp(this.lean || 0, clamp((-turn / Math.max(dt, 1e-3)) * this.speed * 0.45, -11, 11), 1 - Math.exp(-7 * dt));
+    this.tip = lerp(this.tip || 0, clamp((goal - this.speed) * 1.6, -5, 6), 1 - Math.exp(-6 * dt));
     const px = this.x,
       pz = this.z;
     let nx = px + Math.sin(this.yaw) * this.speed * dt,
       nz = pz + Math.cos(this.yaw) * this.speed * dt;
     [nx, nz] = w.collide(nx, nz, 0.32, this.y + 0.1);
+    const moved = Math.hypot(nx - px, nz - pz);
+    if (dt > 0 && this.speed > 0.5 && moved < this.speed * dt * 0.35) this.speed = Math.max(0.4, this.speed * (1 - 6 * dt));
     const here = w.ground(px, pz),
       ahead = w.ground(nx + Math.sin(this.yaw) * 0.25, nz + Math.cos(this.yaw) * 0.25);
-    if (this.state === 'walk' && this.water(nx, nz) == null && ahead - here > 0.62) {
+    if (this.state === 'walk' && this.water(nx, nz) == null && ahead - here > 0.66) {
       nx = px;
       nz = pz;
       this.speed *= 0.5;
@@ -155,23 +189,26 @@ export class Player {
       }
     }
     i.jump = false;
-    const r = this.body.rig;
+    const r = this.body.rig,
+      s = this.speed,
+      gait = (n, fade) => {
+        r.play(n, fade);
+        this.rate = s / clip(n).speed;
+      };
     if (this.state === 'fall') {
       r.play('run', 0.15);
       this.rate = 0.25;
-    } else if (this.speed > 2.6) {
-      r.play('run', 0.22);
-      this.rate = (this.speed / clip('run').speed) * 0.82;
-    } else if (this.speed > 0.15) {
-      r.play('walk', 0.22);
-      this.rate = this.speed / clip('walk').speed;
-    } else {
+    } else if (s > (r.cur.name === 'sprint' ? 4.4 : 5)) gait('sprint', 0.25);
+    else if (s > (r.cur.name === 'run' ? 2.6 : 2.9)) gait('run', 0.28);
+    else if (s > (r.cur.name === 'brisk2' ? 1.2 : 1.5)) gait('brisk2', 0.25);
+    else if (s > 0.15) gait('walk', 0.25);
+    else {
       r.play('idle', 0.3);
       this.rate = 1;
     }
-    if (this.speed > 0.3 && this.state === 'walk') {
-      this.step = (this.step || 0) + this.speed * dt;
-      if (this.step > (this.speed > 2.6 ? 1.3 : 0.72)) {
+    if (s > 0.3 && this.state === 'walk') {
+      this.step = (this.step || 0) + s * dt;
+      if (this.step > (s > 4.8 ? 1.75 : s > 2.8 ? 1.1 : 0.9)) {
         this.step = 0;
         this.emit('step');
       }
@@ -180,6 +217,24 @@ export class Player {
       this.dry += dt;
       if (this.dry > 5) this.wear(this.dressed);
     }
+  }
+
+  // up in the big wheel
+  ride(cabin) {
+    this.state = 'ride';
+    this.cabin = cabin;
+    this.speed = 0;
+    this.body.rig.play('sit', 0.3);
+    this.rate = 1;
+    this.camDist = 3.4;
+    this.emit('sit');
+  }
+  leave(x, z, yaw) {
+    this.state = 'walk';
+    this.cabin = null;
+    this.place(x, z, yaw);
+    this.sy = null;
+    this.emit('stand');
   }
 
   splash(level) {
@@ -202,7 +257,7 @@ export class Player {
   swimming(dt, push, want) {
     const w = this.world,
       i = this.input,
-      goal = push > 0.1 ? (i.run ? 2.3 : 1.35) : 0;
+      goal = push > 0.1 ? (i.run ? 2.7 : 1.7) : 0;
     this.swim += dt;
     this.speed += clamp(goal - this.speed, -1.6 * dt, 1.8 * dt);
     if (want != null) this.yaw += clamp(wrapAngle(want - this.yaw), -2.8 * dt, 2.8 * dt);
@@ -369,7 +424,7 @@ export class Player {
         r.twist(`Bip01 ${n} Foot`, AX, lerp(20, 46, L));
       }
     } else {
-      m.setLocalEulerAngles(0, 0, 0);
+      m.setLocalEulerAngles(this.state === 'walk' ? this.tip || 0 : 0, 0, this.state === 'walk' ? this.lean || 0 : 0);
       m.setLocalPosition(0, 0, 0);
       if (this.state === 'fall' && this.vy < -1)
         for (const [n, side] of [
@@ -399,11 +454,12 @@ export class Player {
   view(dt) {
     const w = this.world,
       c = this.camera,
-      sit = this.state === 'sit',
+      ride = this.state === 'ride',
+      sit = this.state === 'sit' || ride,
       wet = this.state === 'swim' || this.state === 'climb',
       fy = sit ? 1.12 : wet ? 0.55 : 1.52;
     this.focusY = lerp(this.focusY, fy, 1 - Math.exp(-5 * dt));
-    this.sy = this.sy == null ? this.y : lerp(this.sy, this.y, 1 - Math.exp(-10 * dt));
+    this.sy = this.sy == null || ride ? this.y : lerp(this.sy, this.y, 1 - Math.exp(-10 * dt));
     const cy = Math.cos(this.camPitch),
       dir = [-Math.sin(this.camYaw) * cy, -Math.sin(this.camPitch), -Math.cos(this.camYaw) * cy],
       sh = wet ? 0 : this.shoulder,
@@ -416,7 +472,10 @@ export class Player {
       const x = fx + dir[0] * d,
         z = fz + dir[2] * d,
         y = oy + dir[1] * d;
-      if (w.sdf(w.building, x, z) > -0.28 || y < (this.water(x, z) == null ? w.ground(x, z) : this.water(x, z)) + 0.16) {
+      if (
+        (!ride && (w.sdf(w.building, x, z) > -0.28 || w.booth(x, z))) ||
+        y < (this.water(x, z) == null ? w.ground(x, z) : this.water(x, z)) + 0.16
+      ) {
         hit = Math.max(0.45, d - 0.2);
         break;
       }
@@ -425,5 +484,6 @@ export class Player {
     const d = this.dist;
     c.setPosition(fx + dir[0] * d, oy + dir[1] * d, fz + dir[2] * d);
     c.lookAt(fx, oy, fz);
+    c.camera.fov = this.fov = lerp(this.fov || 58, this.speed > 4.8 ? 65 : 58, 1 - Math.exp(-3 * dt));
   }
 }

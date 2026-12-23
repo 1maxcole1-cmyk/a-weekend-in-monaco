@@ -90,17 +90,43 @@ export class Sound {
     else if (e === 'sit') this.burst(260, 1, 0.18, 0.14);
     else if (e === 'done') [660, 880, 1320].forEach((f, i) => this.tone(f, f, 0.07, 0.6, i * 0.11));
   }
-  update(dt, nearSea) {
+  honk(d) {
+    const g = 0.12 * Math.max(0, 1 - d / 30);
+    this.tone(430, 428, g, 0.28, 0, 'square');
+    this.tone(540, 537, g, 0.28, 0, 'square');
+  }
+
+  // music from the carousel, traffic, gulls by day and crickets by night
+  update(dt, nearSea, traffic = 0, fair = 0, night = 0) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.sea.gain.setTargetAtTime(0.02 + nearSea * 0.06, t, 0.5);
     this.lap.gain.setTargetAtTime(nearSea * 0.035, t, 0.5);
+    this.city.gain.setTargetAtTime(0.05 + traffic * 0.42, t, 0.15);
     this.gull -= dt;
     if (this.gull < 0) {
-      this.gull = 7 + Math.random() * 16;
-      const f = 1300 + Math.random() * 500,
-        n = 2 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < n; i++) this.tone(f, f * 0.62, 0.012 * (0.4 + nearSea), 0.32, i * 0.36, 'sawtooth');
+      if (night < 0.5) {
+        this.gull = 7 + Math.random() * 16;
+        const f = 1300 + Math.random() * 500,
+          n = 2 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < n; i++) this.tone(f, f * 0.62, 0.012 * (0.4 + nearSea), 0.32, i * 0.36, 'sawtooth');
+      } else {
+        this.gull = 0.7 + Math.random() * 0.8;
+        for (let i = 0; i < 3; i++) this.tone(4300, 4200, 0.004, 0.05, i * 0.07);
+      }
+    }
+    this.beat = (this.beat || 0) - dt;
+    if (this.beat < 0) {
+      this.beat += 0.27;
+      if (this.beat < 0) this.beat = 0;
+      const M = [0, 4, 7, 12, 7, 4, 2, 5, 9, 14, 9, 5, 7, 11, 14, 19, 14, 11, 12, 7, 4, 0, -5, -1],
+        i = (this.note = ((this.note || 0) + 1) % M.length);
+      if (fair > 0.03) {
+        const f = 523 * Math.pow(2, M[i] / 12);
+        this.tone(f, f, 0.02 * fair * fair, 0.3, 0, 'triangle');
+        this.tone(f * 2, f * 2, 0.007 * fair * fair, 0.22, 0, 'sine');
+        if (i % 3 === 0) this.tone(f / 4, f / 4, 0.022 * fair * fair, 0.4, 0, 'triangle');
+      }
     }
   }
 }

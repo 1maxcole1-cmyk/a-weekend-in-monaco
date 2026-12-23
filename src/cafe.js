@@ -39,7 +39,7 @@ export function makeCup(app, drink) {
   return e;
 }
 
-export function makeCafe(app, world) {
+export function makeCafe(app, world, lights) {
   const { x: ox, z: oz, yaw } = CAFE,
     cs = Math.cos(yaw),
     sn = Math.sin(yaw),
@@ -118,11 +118,11 @@ export function makeCafe(app, world) {
       M.tube([a[0], y0 + 2.38, a[1]], [b[0], y0 + 2.4, b[1]], 0.02, [60, 60, 60], 6);
     }
   }
-  world.solids.push({ x: ox, z: oz, yaw: yaw + Math.PI / 2, len: 2.3, r: 1.85, top: 99 });
+  world.addSolid({ x: ox, z: oz, yaw: yaw + Math.PI / 2, len: 2.3, r: 1.85, top: 99 });
 
   // the terrace
   const tables = [],
-    solid = (x, z, r, h) => world.solids.push({ x, z, r, top: world.ground(x, z) + h });
+    solid = (x, z, r, h) => world.addSolid({ x, z, r, top: world.ground(x, z) + h });
   const spots = [
     [-9.6, 5.2],
     [-6.4, 10.2],
@@ -273,6 +273,11 @@ export function makeCafe(app, world) {
     l.addComponent('light', { type: 'omni', color: new pc.Color(1, 0.78, 0.52), intensity: 1.6, range: 7, castShadows: false });
     l.setPosition(q[0], y0 + 2.6, q[1]);
     root.addChild(l);
+  }
+  lights.lamp(...((q) => [q[0], y0 + 2.4, q[1]])(P(0, 2)), 1.4);
+  for (let i = 0; i < 9; i++) {
+    const q = P(-3.4 + i * 0.85, 3.05);
+    lights.glow(q[0], y0 + 2.05, q[1], 0.5);
   }
   app.root.addChild(root);
   const order = P(-0.2, 2.55),

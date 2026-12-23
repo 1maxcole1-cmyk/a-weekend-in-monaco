@@ -28,6 +28,8 @@ export class World {
     let o = 0;
     this.heights = new Uint16Array(bin, o, h * h);
     o += h * h * 2;
+    this.lower = new Uint16Array(bin, o, h * h); // the port level, one floor below the promenade
+    o += h * h * 2;
     this.farHeights = new Uint16Array(bin, o, f * f);
     o += f * f * 2;
     const field = () => {
@@ -41,8 +43,13 @@ export class World {
     this.sand = field();
     this.pool = field();
     this.building = field();
+    this.low = field();
+    this.plaza = field();
     this.pier = field();
     this.solids = []; // round obstacles: tables, trees, boats
+    this.cells = new Map();
+    this.moving = []; // cars
+    this.stairs = [];
     this.poolLevel = 0;
   }
 
@@ -59,8 +66,12 @@ export class World {
     return (((a[k] * (1 - s) + a[k + 1] * s) * (1 - t) + (a[k + n] * (1 - s) + a[k + n + 1] * s) * t) / 254 - 0.5) * 2 * RANGE;
   }
 
-  // height of the road surface, before kerbs
+  // height of the road surface, before kerbs. The port has two levels with a wall between them
   base(x, z) {
+    return this.level(x, z, x > -250 && x < 0 && z > -230 && z < 300 && this.sdf(this.low, x, z) > 0);
+  }
+
+  level(x, z, low) {
     const n = this.n / 2,
       u = clamp((x - this.x0) / 2 - 0.5, 0, n - 1.001),
       v = clamp((z - this.z0) / 2 - 0.5, 0, n - 1.001),
@@ -69,7 +80,7 @@ export class World {
       s = u - i,
       t = v - j,
       k = j * n + i,
-      a = this.heights;
+      a = low ? this.lower : this.heights;
     return ((a[k] * (1 - s) + a[k + 1] * s) * (1 - t) + (a[k + n] * (1 - s) + a[k + n + 1] * s) * t) / 100 - 20;
   }
 
@@ -94,7 +105,51 @@ export class World {
   // what a foot would land on
   ground(x, z) {
     if (!this.inside(x, z, 2)) return this.far(x, z);
+    for (const s of this.stairs) {
+      const a = (x - s.x) * s.tx + (z - s.z) * s.tz,
+        b = (x - s.x) * s.nx + (z - s.z) * s.nz;
+      if (a > -s.landing && a < s.len && b > -0.1 && b < s.width)
+        return a < 0 ? s.top : s.top - (Math.floor((a / s.len) * s.steps + 0.5) / s.steps) * (s.top - s.bottom);
+    }
     return this.base(x, z) + (this.sdf(this.road, x, z) > 0 ? 0 : KERB);
+  }
+
+  // how far the drop is at the promenade wall, and whether there is a way through
+  wallAt(x, z) {
+    if (x < -250 || x > 0 || z < -230 || z > 300) return null;
+    const d = this.sdf(this.low, x, z);
+    if (Math.abs(d) > 1.5) return null;
+    if (this.level(x, z, false) - this.level(x, z, true) < 0.6) return null;
+    for (const s of this.stairs) {
+      const a = (x - s.x) * s.tx + (z - s.z) * s.tz,
+        b = (x - s.x) * s.nx + (z - s.z) * s.nz;
+      if (a > -s.landing + 0.2 && a < 0.1 && b > -1.6 && b < 1.6) return null;
+    }
+    return d;
+  }
+
+  addSolid(o) {
+    this.solids.push(o);
+    const c = 12,
+      m = (o.len || 0) + o.r + 1;
+    for (let i = Math.floor((o.x - m) / c); i <= Math.floor((o.x + m) / c); i++)
+      for (let j = Math.floor((o.z - m) / c); j <= Math.floor((o.z + m) / c); j++) {
+        const k = i * 4096 + j;
+        let L = this.cells.get(k);
+        if (!L) this.cells.set(k, (L = []));
+        L.push(o);
+      }
+    return o;
+  }
+
+  // a stall or a kiosk that would block the view
+  booth(x, z) {
+    for (const s of this.cells.get(Math.floor(x / 12) * 4096 + Math.floor(z / 12)) || []) {
+      if (s.top < 99 || s.r < 0.8) continue;
+      const a = s.len ? clamp((x - s.x) * Math.sin(s.yaw) + (z - s.z) * Math.cos(s.yaw), -s.len, s.len) : 0;
+      if (Math.hypot(x - s.x - Math.sin(s.yaw || 0) * a, z - s.z - Math.cos(s.yaw || 0) * a) < s.r + 0.3) return true;
+    }
+    return false;
   }
 
   isWater(x, z) {
@@ -117,7 +172,17 @@ export class World {
       x -= (gx / l) * d;
       z -= (gz / l) * d;
     }
-    for (const s of this.solids) {
+    const w = this.wallAt(x, z);
+    if (w != null && Math.abs(w) < r + 0.12) {
+      const e = 0.5,
+        gx = this.sdf(this.low, x + e, z) - this.sdf(this.low, x - e, z),
+        gz = this.sdf(this.low, x, z + e) - this.sdf(this.low, x, z - e),
+        l = Math.hypot(gx, gz) || 1,
+        k = ((w > 0 ? 1 : -1) * (r + 0.12 - Math.abs(w))) / l;
+      x += gx * k;
+      z += gz * k;
+    }
+    for (const s of [...(this.cells.get(Math.floor(x / 12) * 4096 + Math.floor(z / 12)) || []), ...this.moving]) {
       if (y > s.top) continue;
       if (s.len) {
         // a boat: a rounded bar

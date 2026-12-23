@@ -415,3 +415,10 @@ dd {
 #credit a {
   color: inherit;
 }
+
+#clock {
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}

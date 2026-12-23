@@ -509,3 +509,52 @@ export function disc(m, x, y, z, r, col, seg = 20) {
   }
   for (let k = 0; k < seg; k++) m.i.push(s, s + k + 2, s + k + 1);
 }
+
+// Cut a big mesh into square blocks of the city, so the graphics card can skip the ones out of sight (and out of the shadows)
+export function blocks(app, name, mb, mat, opts, size = 110) {
+  const groups = new Map(),
+    root = new pc.Entity(name);
+  for (let q = 0; q < mb.i.length; q += 3) {
+    const a = mb.i[q] * 3,
+      b = mb.i[q + 1] * 3,
+      c = mb.i[q + 2] * 3,
+      x = (mb.p[a] + mb.p[b] + mb.p[c]) / 3,
+      z = (mb.p[a + 2] + mb.p[b + 2] + mb.p[c + 2]) / 3;
+    const s = Math.max(Math.abs(x), Math.abs(z)) > 650 ? size * 4 : size,
+      k = s + ',' + Math.floor(x / s) + ',' + Math.floor(z / s);
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = []));
+    g.push(q);
+  }
+  const map = new Int32Array(mb.count),
+    stamp = new Int32Array(mb.count);
+  let n = 0;
+  for (const g of groups.values()) {
+    const m = new MB();
+    n++;
+    for (const q of g)
+      for (let j = 0; j < 3; j++) {
+        const v = mb.i[q + j];
+        if (stamp[v] !== n) {
+          stamp[v] = n;
+          map[v] = m.count;
+          m._v(
+            mb.p[v * 3],
+            mb.p[v * 3 + 1],
+            mb.p[v * 3 + 2],
+            mb.n[v * 3],
+            mb.n[v * 3 + 1],
+            mb.n[v * 3 + 2],
+            [mb.c[v * 4], mb.c[v * 4 + 1], mb.c[v * 4 + 2], mb.c[v * 4 + 3]],
+            mb.uv[v * 2],
+            mb.uv[v * 2 + 1],
+          );
+        }
+        m.i.push(map[v]);
+      }
+    const e = meshEntity(app, name + ' block', m, mat, opts);
+    if (opts.layers) e.render.layers = opts.layers;
+    root.addChild(e);
+  }
+  return root;
+}

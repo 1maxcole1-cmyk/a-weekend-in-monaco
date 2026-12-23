@@ -104,7 +104,7 @@ export function makeGround(app, world, reflect) {
   for (let j = 0; j < nz - 1; j++)
     for (let i = 0; i < nx - 1; i++) {
       const c = corners(i, j);
-      if (Math.abs(F[1][c[0]]) < 2.4 || [0, 1, 2, 3, 4].some((n) => c.some((k) => F[n][k] >= 0 !== F[n][c[0]] >= 0))) cut[j * nx + i] = 1;
+      if (Math.abs(F[1][c[0]]) < 1.2 || [0, 1, 2, 3, 4].some((n) => c.some((k) => F[n][k] >= 0 !== F[n][c[0]] >= 0))) cut[j * nx + i] = 1;
     }
   for (let j = 0; j < nz - 1; j++)
     for (let i = 0; i < nx - 1; i++) {
@@ -130,12 +130,16 @@ export function makeGround(app, world, reflect) {
         h = CELL / 2,
         near = (a, b) => cut[(j + b) * nx + i + a];
       if (!cut[j * nx + i]) {
-        if ((i && near(-1, 0)) || near(1, 0) || (j && near(0, -1)) || near(0, 1)) {
-          const P = [v[0], g(0, h), v[1], g(h, CELL), v[2], g(CELL, h), v[3], g(h, 0)];
-          pieces.push(P);
-        } else pieces.push(v);
-      } // extra points along the edge so no gap shows
-      else
+        const P = [v[0]]; // extra points, but only on sides that touch a finer cell, so no gap shows
+        if (i && near(-1, 0)) P.push(g(0, h));
+        P.push(v[1]);
+        if (near(0, 1)) P.push(g(h, CELL));
+        P.push(v[2]);
+        if (near(1, 0)) P.push(g(CELL, h));
+        P.push(v[3]);
+        if (j && near(0, -1)) P.push(g(h, 0));
+        pieces.push(P);
+      } else
         for (const a of [0, h])
           for (const b of [0, h]) {
             const q = [g(a, b), g(a, b + h), g(a + h, b + h), g(a + h, b)];

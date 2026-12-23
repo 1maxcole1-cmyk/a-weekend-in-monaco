@@ -1,5 +1,5 @@
 import * as pc from '../vendor/playcanvas.min.mjs';
-import { MB, canvasTex, clamp, lin, makeMaterial, meshEntity, mulberry32 } from './kit.js';
+import { MB, canvasTex, clamp, lin, makeMaterial, blocks, mulberry32 } from './kit.js';
 import { grime, matte } from './materials.js';
 import { AREA } from './ground.js';
 
@@ -412,7 +412,10 @@ export function makeProps(app, world, reflect, keepClear) {
   const flag = (x, z, dx, dz, k) => {
     const y = hf(x, z);
     M.tube([x, y - 0.2, z], [x, y + 8.5, z], 0.05, [206, 208, 210], 7, 0.035);
-    const F = [[200, 24, 34], [240, 240, 238]],
+    const F = [
+        [200, 24, 34],
+        [240, 240, 238],
+      ],
       n = 6;
     for (let a = 0; a < n; a++)
       for (let b = 0; b < 2; b++) {
@@ -563,8 +566,7 @@ export function makeProps(app, world, reflect, keepClear) {
     ['street', lin(M), matte({ gloss: 0.4 }), { castShadows: true }, null],
   ]) {
     if (!m.count) continue;
-    const e = meshEntity(app, n, m, t, o);
-    if (l) e.render.layers = l;
+    const e = blocks(app, n, m, t, l ? { ...o, layers: l } : o);
     root.addChild(e);
   }
   return { root, seats, info: { trees: nt, cars: nc, scooters: ns, lamps: nl, benches: seats.length } };

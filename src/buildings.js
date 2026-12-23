@@ -1,5 +1,5 @@
 import * as pc from '../vendor/playcanvas.min.mjs';
-import { MB, canvasTex, clamp, earcut2, lin, meshEntity, mulberry32, pointInPoly } from './kit.js';
+import { MB, canvasTex, clamp, earcut2, lin, blocks, mulberry32, pointInPoly } from './kit.js';
 import { grime, matte, skin } from './materials.js';
 
 // The streets you are most likely to walk. Buildings facing them get real windows, shutters, balconies and shop fronts
@@ -549,8 +549,7 @@ export function makeBuildings(app, world, reflect) {
     ['rails', A, ma, 1, 1, one],
   ]) {
     if (!m.count) continue;
-    const e = meshEntity(app, n, lin(m), t, { uv: !!uv, castShadows: !!cast });
-    e.render.layers = layers;
+    const e = blocks(app, n, lin(m), t, { uv: !!uv, castShadows: !!cast, layers });
     root.addChild(e);
     out.push(e);
   }

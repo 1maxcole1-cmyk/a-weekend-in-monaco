@@ -333,7 +333,7 @@ function light(app, water, reflect) {
     color: new pc.Color(...color),
     intensity: 2.8,
     castShadows: true,
-    shadowDistance: 260,
+    shadowDistance: 200,
     numCascades: 3,
     cascadeDistribution: 0.75,
     shadowResolution: 2048,
@@ -500,46 +500,58 @@ function effects(app, cam) {
   }
 }
 
-// slow computer? turn things down one at a time until it runs smoothly
+// Slow computer? Turn things down a step at a time. Some browsers cap themselves at 30, so if a step doesn't make it
+// any faster, the graphics were never the problem: put everything back and leave it alone
 function quality(app, frame, water, sun) {
+  const ssao = frame && frame.ssao.type,
+    best = Math.min(devicePixelRatio, 1.5),
+    L = sun.light;
+  const levels = [
+    { ratio: 1.5, every: 2, cascades: 3, distance: 200, effects: true },
+    { ratio: 1, every: 3, cascades: 2, distance: 130, effects: true },
+    { ratio: 0.85, every: 4, cascades: 1, distance: 60, effects: false },
+    { ratio: 0.65, every: 6, cascades: 1, distance: 40, effects: false },
+  ];
+  const set = (n) => {
+    const q = levels[n];
+    app.graphicsDevice.maxPixelRatio = Math.min(best, q.ratio);
+    app.resizeCanvas();
+    water.every = q.every;
+    L.numCascades = q.cascades;
+    L.shadowDistance = q.distance;
+    if (frame) {
+      frame.ssao.type = q.effects ? ssao : pc.SSAOTYPE_NONE;
+      frame.rendering.samples = q.effects ? 4 : 1;
+      frame.update();
+    }
+  };
   let level = 0,
+    before = 0,
     sum = 0,
     n = 0,
-    wait = 3;
-  const steps = [
-    () => (app.graphicsDevice.maxPixelRatio = Math.min(devicePixelRatio, 1.15)),
-    () => {
-      water.every = 3;
-      sun.light.numCascades = 2;
-      sun.light.shadowDistance = 150;
-    },
-    () => (app.graphicsDevice.maxPixelRatio = 0.85),
-    () => {
-      if (frame) {
-        frame.ssao.type = pc.SSAOTYPE_NONE;
-        frame.rendering.samples = 1;
-        frame.update();
-      }
-      sun.light.shadowResolution = 1024;
-    },
-    () => {
-      app.graphicsDevice.maxPixelRatio = 0.65;
-      water.every = 6;
-    },
-  ];
+    wait = 3,
+    done = false;
+  set(0);
   return (dt) => {
-    if (document.hidden || dt > 0.4) return;
-    if ((wait -= dt) > 0) return;
+    if (done || document.hidden || dt > 0.4 || (wait -= dt) > 0) return;
     sum += dt;
     n++;
     if (sum < 2.5) return;
     const ms = (sum / n) * 1000;
     sum = n = 0;
-    if (ms > 25 && level < steps.length) {
-      steps[level++]();
-      app.resizeCanvas();
-      wait = 1.5;
+    if (before && ms > before * 0.92) {
+      set((level = 0));
+      done = true;
+      return;
     }
+    if (ms < 24 || level === levels.length - 1) {
+      done = level > 0 && ms < 24;
+      before = 0;
+      return;
+    }
+    before = ms;
+    set(++level);
+    wait = 1.5;
   };
 }
 

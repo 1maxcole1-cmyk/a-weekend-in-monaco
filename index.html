@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>A Weekend in Monaco</title>
+    <meta name="description" content="A small open world in your browser. Real streets, real harbor, no missions. Get a coffee and go for a swim." />
+    <meta property="og:title" content="A Weekend in Monaco" />
+    <meta property="og:description" content="Real streets, real harbor, no missions. Get a coffee and go for a swim." />
+    <meta property="og:image" content="media/harbor.jpg" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2317302c'/><circle cx='16' cy='12' r='5' fill='%23e8b04a'/><path d='M4 21q4-4 8 0t8 0 8 0v7H4z' fill='%23f3ead6'/></svg>"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <div id="hud">
+      <div id="corner">
+        <canvas id="map" width="336" height="336"></canvas>
+        <p id="place"></p>
+      </div>
+      <div id="list">
+        <p id="money"></p>
+        <h2>This weekend</h2>
+        <ul id="goals"></ul>
+      </div>
+      <div id="prompt"><kbd>E</kbd><span></span></div>
+      <div id="drink"><i></i></div>
+      <p id="toast" role="status"></p>
+      <div id="stick"><i></i></div>
+      <button id="btn-use">Use</button><button id="btn-jump">Jump</button>
+    </div>
+    <div id="menu">
+      <h2>Le Petit Quai</h2>
+      <div id="menu-list"></div>
+      <button id="menu-close">Never mind</button>
+    </div>
+    <main id="title">
+      <h1>A Weekend<br />in Monaco</h1>
+      <p id="lede">Real streets, real harbor, no missions. Get a coffee and go for a swim.</p>
+      <button id="start">Start Friday</button>
+      <div id="loading">
+        <p id="loading-text">Loading</p>
+        <div><i id="bar"></i></div>
+      </div>
+      <dl>
+        <div>
+          <dt>Walk</dt>
+          <dd>W A S D</dd>
+        </div>
+        <div>
+          <dt>Run</dt>
+          <dd>Shift</dd>
+        </div>
+        <div>
+          <dt>Look</dt>
+          <dd>Mouse</dd>
+        </div>
+        <div>
+          <dt>Jump</dt>
+          <dd>Space</dd>
+        </div>
+        <div>
+          <dt>Do things</dt>
+          <dd>E</dd>
+        </div>
+      </dl>
+      <p id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
+    </main>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

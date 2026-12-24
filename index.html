@@ -4,9 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <title>A Weekend in Monaco</title>
-    <meta name="description" content="A small open world in your browser. Real streets, real harbor, no missions. Get a coffee and go for a swim." />
+    <meta
+      name="description"
+      content="A small open world in your browser. You are a race driver with a weekend to spend in Monaco. Shop, drive, take a yacht out, then race on Sunday."
+    />
     <meta property="og:title" content="A Weekend in Monaco" />
-    <meta property="og:description" content="Real streets, real harbor, no missions. Get a coffee and go for a swim." />
+    <meta
+      property="og:description"
+      content="You are a race driver with a weekend to spend in Monaco. Shop, drive, take a yacht out, then race on Sunday."
+    />
     <meta property="og:image" content="media/harbor.jpg" />
     <link
       rel="icon"
@@ -24,15 +30,26 @@
       <div id="list">
         <p id="clock"></p>
         <p id="money"></p>
-        <h2>This weekend</h2>
-        <ul id="goals"></ul>
+        <div id="health" title="How you are holding up"><i></i></div>
       </div>
       <div id="prompt"><kbd>E</kbd><span></span></div>
       <div id="drink"><i></i></div>
+      <div id="speed"><b></b><span></span></div>
+      <p id="bubble"></p>
       <p id="toast" role="status"></p>
       <div id="stick"><i></i></div>
       <button id="btn-use">Use</button><button id="btn-jump">Jump</button>
     </div>
+    <div id="talk" role="dialog" aria-live="polite"></div>
+    <div id="race">
+      <ol id="order"></ol>
+      <p id="lap"></p>
+      <p id="radio"></p>
+      <div id="lights"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div id="result"></div>
+    <div id="hurt"></div>
+    <div id="black"></div>
     <div id="menu">
       <h2>Le Petit Quai</h2>
       <div id="menu-list"></div>
@@ -40,7 +57,7 @@
     </div>
     <main id="title">
       <h1>A Weekend<br />in Monaco</h1>
-      <p id="lede">Real streets, real harbor, no missions. Get a coffee and go for a swim.</p>
+      <p id="lede">You race on Sunday. Until then the town is yours: drive something fast, buy something silly, take a yacht out.</p>
       <button id="start">Start Friday</button>
       <div id="loading">
         <p id="loading-text">Loading</p>
@@ -48,7 +65,7 @@
       </div>
       <dl>
         <div>
-          <dt>Walk</dt>
+          <dt>Walk, drive</dt>
           <dd>W A S D</dd>
         </div>
         <div>
@@ -60,11 +77,11 @@
           <dd>Mouse</dd>
         </div>
         <div>
-          <dt>Jump</dt>
+          <dt>Jump, handbrake</dt>
           <dd>Space</dd>
         </div>
         <div>
-          <dt>Do things</dt>
+          <dt>Talk, buy, get in</dt>
           <dd>E</dd>
         </div>
         <div>

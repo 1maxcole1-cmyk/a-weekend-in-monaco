@@ -25,7 +25,7 @@ void main() {
     for (int k = 0; k < 6; k++) { float hh = max(0.0, length(p + uSun * (float(k) + 0.5) * LL) - 6371e3); lR += exp(-hh / 8000.0) * LL; lM += exp(-hh / 1200.0) * LL; }
     vec3 ta = bR * (oR + lR) + bM * 1.1 * (oM + lM), a = (exp(-ta) + 0.42 * exp(-0.3 * ta)) * hit; R += a * hr; M += a * hm;
   }
-  gl_FragColor = vec4(20.0 * (R * bR * pR + M * bM * pM), 1.0);
+  vec3 sk = 20.0 * (R * bR * pR + M * bM * pM); float sl = dot(sk, vec3(0.25, 0.6, 0.15)); sk = max(vec3(0.0), mix(vec3(sl), sk, 1.0 + 0.28 * smoothstep(0.02, 0.35, d.y) * smoothstep(0.05, 0.3, uSun.y))); gl_FragColor = vec4(sk, 1.0);
 }`;
 const CLOUDS =
   COMMON +
@@ -37,7 +37,7 @@ void main() {
   o += uNightSky * (vec3(0.0035, 0.0065, 0.017) * (0.6 + 0.6 * max(0.0, d.y)) + vec3(0.030, 0.021, 0.013) * exp(-max(0.0, el) * 9.0));
   if (el < 0.0) o *= 0.55;
   else if (el > 0.012) {
-    float s = 1.0 / (d.y + 0.07); vec2 p = d.xz * s * 1.5 + vec2(31.0 + uClock * 0.05, 57.0); float w = fbm(p + 0.35 * vec2(fbm(p * 0.7, 3), fbm(p * 0.7 + 9.0, 3)), 7), den = clamp((w - 0.50) * 4.6, 0.0, 1.0);
+    float s = 1.0 / (d.y + 0.07); vec2 p = d.xz * s * 1.5 + vec2(31.0 + uClock * 0.05, 57.0); float w = fbm(p + 0.35 * vec2(fbm(p * 0.7, 3), fbm(p * 0.7 + 9.0, 3)), 7), den = clamp((w - 0.555) * 4.8, 0.0, 1.0);
     if (den > 0.0) { float w2 = fbm(p + uSun.xz * 0.17, 5), lit = clamp(0.6 + (w - w2) * 4.4 - den * 0.24, 0.0, 1.0), ed = pow(max(0.0, dot(d, uSun)), 10.0) * (1.0 - den) * 2.2, f = den * min(1.0, (el - 0.012) * 7.0) * 0.93; o = mix(o, o * 0.72 + uTint * (lit * 1.05 + ed) + uNightSky * vec3(0.010, 0.010, 0.013), f); }
     float ci = fbm(vec2(p.x * 0.5 + 90.0, p.y * 2.2 + 10.0), 5); o = mix(o, uTint, min(0.24, max(0.0, (ci - 0.5) * 1.0)) * min(1.0, el * 5.0));
   }

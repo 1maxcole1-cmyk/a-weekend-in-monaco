@@ -2,7 +2,7 @@ import * as pc from '../vendor/playcanvas.min.mjs';
 import { MB, clamp, makeMaterial, mulberry32 } from './kit.js';
 
 // a motor yacht, 1 unit long (bow at +z), built from lofted shapes. tiers = number of decks
-function yachtMesh(dev, tiers) {
+export function yachtMesh(dev, tiers) {
   const A = { P: [], C: [], I: [] },
     B = { P: [], C: [], I: [] };
   const white = [236, 238, 240],
@@ -127,7 +127,7 @@ function yachtMesh(dev, tiers) {
   }));
 }
 
-const toMesh = (dev, d) => {
+export const toMesh = (dev, d) => {
   const m = new pc.Mesh(dev);
   m.setPositions(d.p);
   m.setNormals(d.n);

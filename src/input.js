@@ -21,6 +21,7 @@ export class Input {
         this.y = (K.has('KeyW') || K.has('ArrowUp') ? 1 : 0) - (K.has('KeyS') || K.has('ArrowDown') ? 1 : 0);
         this.run = K.has('ShiftLeft') || K.has('ShiftRight');
         this.fast = K.has('KeyT');
+        this.jump2 = K.has('Space');
         this.analog = false;
       };
     addEventListener('keydown', (e) => {

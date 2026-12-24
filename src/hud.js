@@ -3,37 +3,24 @@ import { MENU } from './cafe.js';
 
 const $ = (id) => document.getElementById(id);
 
-export const GOALS = [
-  { id: 'coffee', text: 'Order something at Le Petit Quai' },
-  { id: 'sit', text: 'Sit down and finish it' },
-  { id: 'harbor', text: 'Jump in the harbor' },
-  { id: 'pool', text: 'Swim in the big pool' },
-  { id: 'wheel', text: 'Ride the big wheel' },
-  { id: 'casino', text: 'Go up and see the casino' },
-  { id: 'night', text: 'Stay out until it gets dark' },
-];
-
 export class Hud {
   constructor(world, onOrder) {
     this.world = world;
-    this.money = 500;
-    this.done = new Set();
+    this.money = 400000;
     this.marks = [];
-    $('goals').innerHTML = GOALS.map((g) => `<li id="g-${g.id}">${g.text}</li>`).join('');
-    $('menu-list').innerHTML = MENU.map(
-      (d, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd><span><b>${d.name}</b><small>${d.note}</small></span><em>€${d.price}</em></button>`,
-    ).join('');
+    this.cafe = { title: 'Le Petit Quai', items: MENU };
     $('menu-list').addEventListener('click', (e) => {
       const b = e.target.closest('button');
-      if (b) onOrder(MENU[+b.dataset.i]);
+      if (b) this.pick(this.items[+b.dataset.i]);
     });
-    $('menu-close').addEventListener('click', () => onOrder(null));
+    $('menu-close').addEventListener('click', () => this.pick(null));
     addEventListener('keydown', (e) => {
       if (!this.menuOpen) return;
-      const d = MENU[+e.key - 1];
-      if (d) onOrder(d);
-      else if (e.code === 'Escape') onOrder(null);
+      const d = this.items[+e.key - 1];
+      if (d) this.pick(d);
+      else if (e.code === 'Escape') this.pick(null);
     });
+    this.onOrder = onOrder;
     this.map = this.drawMap();
     this.ctx = $('map').getContext('2d');
     this.pay(0);
@@ -91,7 +78,7 @@ export class Hud {
     const ca = Math.cos(p.camYaw + Math.PI),
       sa = Math.sin(p.camYaw + Math.PI);
     for (const m of this.marks) {
-      if (this.done.has(m.id)) continue;
+      if (m.hide) continue;
       let dx = (m.x - p.x) * k,
         dz = (m.z - p.z) * k,
         x = dx * ca - dz * sa,
@@ -104,7 +91,7 @@ export class Hud {
       }
       g.beginPath();
       g.arc(S / 2 + x, S / 2 + y, l > R ? 5 : 7, 0, 7);
-      g.fillStyle = '#c8452f';
+      g.fillStyle = m.mine ? '#d9a650' : m.shop ? '#2f6f8f' : '#c8452f';
       g.fill();
       g.lineWidth = 2.5;
       g.strokeStyle = '#fff8e8';
@@ -144,19 +131,47 @@ export class Hud {
   }
   pay(n) {
     this.money -= n;
-    $('money').textContent = '€' + this.money;
+    $('money').textContent = '€' + Math.round(this.money).toLocaleString('en-US');
   }
-  finish(id) {
-    if (this.done.has(id)) return false;
-    this.done.add(id);
-    $('g-' + id).classList.add('done');
-    if (this.done.size === GOALS.length) setTimeout(() => this.toast('That is your whole list. The weekend is all yours.'), 3600);
-    return true;
+  pick(d) {
+    (this.then || this.onOrder)(d);
   }
-  menu(open) {
-    this.menuOpen = open;
-    $('menu').classList.toggle('show', open);
-    if (open && document.pointerLockElement) document.exitPointerLock();
+  // a menu to choose from: { title, items }. Without one, it closes
+  menu(m, then) {
+    this.menuOpen = !!m;
+    this.then = then;
+    if (m) {
+      this.items = m.items;
+      $('menu').firstElementChild.textContent = m.title;
+      $('menu-list').innerHTML = m.items
+        .map(
+          (d, i) =>
+            `<button data-i="${i}"><kbd>${i + 1}</kbd><span><b>${d.name}</b>${d.note ? `<small>${d.note}</small>` : ''}</span><em>€${d.price}</em></button>`,
+        )
+        .join('');
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+    $('menu').classList.toggle('show', !!m);
+  }
+  place(t) {
+    if (t !== this.where) $('place').textContent = this.where = t;
+  }
+  health(h) {
+    const v = Math.round(h);
+    if (v === this.hp) return;
+    this.hp = v;
+    $('health').firstElementChild.style.width = v + '%';
+    $('health').classList.toggle('low', v < 40);
+  }
+  speed(v, unit) {
+    if (v === this.kmh) return;
+    this.kmh = v;
+    const e = $('speed');
+    e.classList.toggle('show', v != null);
+    if (v != null) {
+      e.firstElementChild.textContent = v;
+      e.lastElementChild.textContent = unit;
+    }
   }
   clock(hour) {
     const d = ['Friday', 'Saturday', 'Sunday'][Math.floor(hour / 24) % 3],

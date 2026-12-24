@@ -80,6 +80,13 @@ export class Player {
 
   update(dt) {
     this.t += dt;
+    if (this.state === 'drive') {
+      // the garage moves you and the camera. All that is left is the body
+      this.body.rig.update(dt, 1);
+      this.garage.rider(this);
+      if (this.cup && this.steady) this.level();
+      return;
+    }
     const i = this.input,
       looked = Math.abs(i.lookX) + Math.abs(i.lookY) > 0.0005;
     this.sinceLook = looked ? 0 : (this.sinceLook ?? 9) + dt;
@@ -129,7 +136,7 @@ export class Player {
     const w = this.world,
       i = this.input;
     this.going = push > 0.1 ? (this.going || 0) + dt : 0; // a stroll that turns into a jog if you keep going, or a sprint with Shift
-    const top = i.run ? 6.6 : this.cup ? 2.3 : lerp(2.3, 3.7, clamp((this.going - 1.1) / 0.8, 0, 1)),
+    const top = this.hurtWalk ? (i.run ? 1.7 : 1.1) : i.run ? 6.6 : this.cup ? 2.3 : lerp(2.3, 3.7, clamp((this.going - 1.1) / 0.8, 0, 1)),
       goal = push > 0.1 ? top * Math.min(1, push * 1.1) : 0;
     this.speed += clamp(goal - this.speed, -15 * dt, 8.5 * dt);
     let turn = 0;
@@ -200,8 +207,8 @@ export class Player {
       this.rate = 0.25;
     } else if (s > (r.cur.name === 'sprint' ? 4.4 : 5)) gait('sprint', 0.25);
     else if (s > (r.cur.name === 'run' ? 2.6 : 2.9)) gait('run', 0.28);
-    else if (s > (r.cur.name === 'brisk2' ? 1.2 : 1.5)) gait('brisk2', 0.25);
-    else if (s > 0.15) gait('walk', 0.25);
+    else if (s > (r.cur.name === 'brisk2' ? 1.2 : 1.5) && !this.hurtWalk) gait('brisk2', 0.25);
+    else if (s > 0.15) gait(this.hurtWalk ? 'limp' : 'walk', 0.25);
     else {
       r.play('idle', 0.3);
       this.rate = 1;
@@ -450,6 +457,13 @@ export class Player {
     if (tip) c.rotateLocal(-tip, 0, 0);
   }
 
+  // a knock you can feel
+  wobble(dt) {
+    const k = this.shake * this.shake * 5;
+    this.camera.rotateLocal(Math.sin(this.t * 41) * k * 0.5, Math.sin(this.t * 33 + 1) * k * 0.5, Math.sin(this.t * 47 + 2) * k);
+    this.shake = Math.max(0, this.shake - dt * 1.7);
+  }
+
   // third person camera that stays out of walls
   view(dt) {
     const w = this.world,
@@ -473,7 +487,7 @@ export class Player {
         z = fz + dir[2] * d,
         y = oy + dir[1] * d;
       if (
-        (!ride && (w.sdf(w.building, x, z) > -0.28 || w.booth(x, z))) ||
+        (!ride && (w.sdf(w.building, x, z) > -0.28 || w.booth(x, z) || (w.roof && w.roof(x, z, y)))) ||
         y < (this.water(x, z) == null ? w.ground(x, z) : this.water(x, z)) + 0.16
       ) {
         hit = Math.max(0.45, d - 0.2);
@@ -484,6 +498,7 @@ export class Player {
     const d = this.dist;
     c.setPosition(fx + dir[0] * d, oy + dir[1] * d, fz + dir[2] * d);
     c.lookAt(fx, oy, fz);
+    if (this.shake > 0.01) this.wobble(dt);
     c.camera.fov = this.fov = lerp(this.fov || 58, this.speed > 4.8 ? 65 : 58, 1 - Math.exp(-3 * dt));
   }
 }

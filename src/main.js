@@ -9,14 +9,21 @@ import { makeBoats } from './boats.js';
 import { Plants } from './plants.js';
 import { makePromenade } from './promenade.js';
 import { makeProps } from './props.js';
-import { Traffic } from './traffic.js';
+import { Roads, Traffic } from './traffic.js';
+import { Lap } from './lap.js';
+import { makeCircuit } from './circuit.js';
 import { Water } from './water.js';
 import { CAFE, makeCafe, makeCup } from './cafe.js';
-import { Crowd, loadClips, loadPerson, walkWeb } from './people.js';
+import { loadClips, loadPerson } from './people.js';
+import { Crowd, LADIES, MEN, walkWeb } from './crowd.js';
 import { Player } from './player.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './sound.js';
+import { Garage } from './vehicles.js';
+import { makeShops, Wardrobe } from './shops.js';
+import { cast, Play } from './play.js';
+import { Race } from './race.js';
 import { canvasTex, clamp, earcut2, lerp, mulberry32, smooth } from './kit.js';
 
 let city = null;
@@ -25,6 +32,11 @@ const BASE = new URL('../', import.meta.url).href,
 const PLACES = [
   [-159, 45, 34, 'The big pool'],
   [-155, -38, 26, 'Le Petit Quai'],
+  [-205, 30, 34, 'The pits'],
+  [-222, -20, 60, 'The start line'],
+  [446, -588, 45, 'The hairpin'],
+  [500, -665, 40, 'Portier'],
+  [400, -330, 90, 'The tunnel'],
   [-165, 130, 60, 'The fair'],
   [296, -470, 90, 'Casino Square'],
   [470, 40, 170, 'The jetty'],
@@ -64,36 +76,14 @@ async function boot() {
   app.scene.layers.push(reflect);
 
   const people = {},
-    who = [
-      'player',
-      'swim',
-      'm16',
-      'm12',
-      'm3',
-      'f1',
-      'f8',
-      'f17',
-      'f5',
-      'fp2',
-      'b2',
-      'bf4',
-      'waiter',
-      'm06',
-      'm10',
-      'm14',
-      'm01',
-      'f3',
-      'f12',
-      'f15',
-      'fp1',
-      'bf3',
-    ];
+    who = ['player', 'swim', 'waiter', 'police', 'medic', 'fmedic', 'guard', 'crew', 'chef', ...MEN, ...LADIES];
   const [world] = await Promise.all([
     World.load(BASE + 'data/'),
     loadClips(BASE + 'people/'),
     ...who.map((n) => loadPerson(app, BASE + `people/${n}.glb`).then((r) => (people[n] = r))),
   ]);
 
+  const lap = (world.lap = new Lap(world.map));
   await say('Chilling the sea', 0.35);
   const cam = new pc.Entity('Camera');
   cam.addComponent('camera', {
@@ -118,10 +108,19 @@ async function boot() {
   await say('Planting the trees', 0.5);
   const trees = new Plants(app, world, reflect),
     cafe = makeCafe(app, world, lights),
-    promenade = makePromenade(app, world, reflect, ledge, trees, lights);
+    circuit = makeCircuit(app, world, reflect, lights),
+    promenade = makePromenade(app, world, reflect, ledge, trees, lights, circuit.keep);
+  await say('Opening the shops', 0.56);
+  const garage = new Garage(app, world, reflect, null),
+    shops = makeShops(app, world, reflect, lights, garage);
   await say('Parking the cars', 0.6);
-  const keep = [[CAFE.x + 8, CAFE.z, 15], [-137, -6, 9], ...promenade.used],
-    props = makeProps(app, world, reflect, keep, trees, lights);
+  const SPOTS = [
+      { x: -173.6, z: -16.2, yaw: 0.5, who: 'm06', clip: 'idle', role: 'bikes', reach: 80 },
+      { x: -134.5, z: -16.5, yaw: 0.9, who: 'm20', clip: 'idle', role: 'boats', reach: 80 },
+    ],
+    keep = [[CAFE.x + 8, CAFE.z, 15], [-137, -6, 9], [-167, -13, 9], [306, -476, 12], ...promenade.used, ...circuit.keep, ...shops.keep],
+    roads = new Roads(world),
+    props = makeProps(app, world, reflect, keep, trees, lights, roads, lap);
   trees.finish();
   await say('Mooring the yachts', 0.7);
   const boats = makeBoats(
@@ -138,7 +137,7 @@ async function boot() {
   lights.build();
   lights.pools(world);
   await say('Starting the traffic', 0.78);
-  const traffic = new Traffic(app, world, reflect);
+  const traffic = new Traffic(app, world, reflect, roads);
   await say('Putting up the city', 0.84);
   const start = startPoint(world, promenade),
     built = (city = new Buildings(app, world, reflect));
@@ -155,9 +154,20 @@ async function boot() {
   const web = walkWeb(
     world,
     [AREA.x0 + 14, AREA.z0 + 14, AREA.x1 - 14, AREA.z1 - 14],
-    [[CAFE.x + 6, CAFE.z, 9], ...promenade.used.map((u) => [u[0], u[1], u[2] * 0.72])],
+    [[CAFE.x + 6, CAFE.z, 9], ...promenade.used.map((u) => [u[0], u[1], u[2] * 0.72]), ...circuit.keep.map((u) => [u[0], u[1], u[2] * 0.8])],
   );
-  const crowd = new Crowd(app, world, people, web, settle(cafe, promenade));
+  const clear = { x: circuit.pit[0].front[0] + 5, z: circuit.pit[0].front[2] + 2 },
+    crowd = new Crowd(
+      app,
+      world,
+      people,
+      web,
+      [
+        ...settle(cafe, promenade),
+        ...cast(world, circuit, shops, [...SPOTS, { ...clear, yaw: -2, who: 'fmedic', clip: 'idle', role: 'medic', reach: 80 }]),
+      ],
+      [],
+    );
 
   let drink = null,
     sips = 0,
@@ -165,30 +175,66 @@ async function boot() {
     started = false,
     t = 0,
     hour = 17.6;
+  garage.player = player;
+  player.garage = garage;
+  traffic.avoid = garage.list;
+  fleet(garage, world);
   const hud = new Hud(world, order),
     wheel = promenade.fair.wheel;
-  const casino = [300, -468],
-    gate = (promenade.gate = { x: wheel.x + Math.cos(wheel.yaw) * -3.6, z: wheel.z + Math.sin(wheel.yaw) * 3.6 });
+  const gate = (promenade.gate = { x: wheel.x + Math.cos(wheel.yaw) * -3.6, z: wheel.z + Math.sin(wheel.yaw) * 3.6 });
   if (world.sdf(world.low, gate.x, gate.z) > -1) {
     gate.x = wheel.x + Math.cos(wheel.yaw) * 3.6;
     gate.z = wheel.z - Math.sin(wheel.yaw) * 3.6;
   }
+  const wardrobe = new Wardrobe(app, player),
+    time = (h) => {
+      if (h != null) hour = h;
+      return hour;
+    },
+    play = new Play({
+      app,
+      world,
+      player,
+      cam,
+      input,
+      hud,
+      sound,
+      crowd,
+      garage,
+      shops,
+      wardrobe,
+      circuit,
+      traffic,
+      time,
+      aid: { x: clear.x - 1.2, z: clear.z + 1, yaw: 1.9 },
+    }),
+    race = (play.race = new Race({
+      app,
+      world,
+      player,
+      cam,
+      input,
+      hud,
+      sound,
+      crowd,
+      garage,
+      wardrobe,
+      circuit,
+      traffic,
+      lap,
+      play,
+      setTime: time,
+    }));
   hud.marks = [
-    { id: 'coffee', ...cafe.counter },
-    { id: 'harbor', x: -133, z: -12 },
-    { id: 'pool', x: -159, z: 45 },
-    { id: 'wheel', ...gate },
-    { id: 'casino', x: casino[0], z: casino[1] },
+    { x: circuit.pit[0].front[0], z: circuit.pit[0].front[2] },
+    ...shops.list.map((q) => ({ x: q.door.x, z: q.door.z, shop: true })),
+    ...garage.list.filter((v) => v.mine).map((v) => ({ v, x: v.x, z: v.z, mine: true })),
+    ...SPOTS.map((q) => ({ x: q.x, z: q.z, shop: true })),
   ];
-  function win(id, text) {
-    if (hud.finish(id)) {
-      hud.toast(text);
-      sound.play('done');
-    }
-  }
   function order(d) {
-    hud.menu(false);
+    hud.menu(null);
     input.free = false;
+    input.lock();
     if (!d) return;
     if (player.cup) player.cup.destroy();
     hud.pay(d.price);
@@ -198,7 +244,7 @@ async function boot() {
     player.hold(c);
     sound.play('order');
     hud.drink(1);
-    win('coffee', `${d.name}. Find yourself a table.`);
+    hud.toast(`${d.name}. Find yourself a table.`);
   }
   const spots = [...cafe.tables.flatMap((T) => T.seats), ...promenade.seats, ...props.seats.map((s) => ({ ...s, bench: true }))];
   function freeSeat() {
@@ -220,17 +266,17 @@ async function boot() {
       at = (q, d) => Math.hypot(q.x - p.x, q.z - p.z) < d;
     let line = null,
       act = null;
+    if (!(p.state === 'walk' && !play.inside && at(cafe.counter, 1.9)) && play.interact(dt)) return;
     if (hud.menuOpen) {
-      if (!at(cafe.counter, 3)) {
-        hud.menu(false);
-        input.free = false;
-      }
-    } else if (p.state === 'walk') {
+      hud.prompt(null);
+      return;
+    }
+    if (p.state === 'walk') {
       if (at(cafe.counter, 1.9)) {
         line = p.cup ? 'Order another' : 'See the menu';
         act = () => {
           input.free = true;
-          hud.menu(true);
+          hud.menu(hud.cafe);
         };
       } else if (at(gate, 3.4)) {
         line = 'Ride the big wheel, €8';
@@ -243,7 +289,7 @@ async function boot() {
           hud.toast('Best seat in town.');
         };
       } else {
-        const s = freeSeat();
+        const s = !play.inside && freeSeat();
         if (s) {
           line = 'Sit down';
           act = () => {
@@ -287,7 +333,10 @@ async function boot() {
       }
       if (sipping <= 0) {
         p.body.rig.endOverlay();
-        if (sips >= 4) win('sit', 'Nothing else to do. Perfect.');
+        if (sips >= 4) {
+          play.heal(20);
+          hud.toast('Nothing else to do. Perfect.');
+        }
       }
     }
     hud.prompt(line);
@@ -298,14 +347,28 @@ async function boot() {
   }
 
   const drops = splashes(app);
-  let place = '',
-    stroke = 0;
+  let stroke = 0;
   function update(dt) {
     t += dt;
     const c = cam.getPosition();
-    hour += started ? dt * (input.fast ? 0.75 : 1 / 60) : dt / 400;
+    if (race.on) hour = 48 + 15.2;
+    else hour += started ? dt * (input.fast ? 0.75 : 1 / 60) : dt / 400;
     if (hour >= 72) hour -= 72;
     const { night } = day.update(dt, hour % 24, t);
+    if (race.on) {
+      race.update(dt);
+      day.indoors(false);
+      sound.listen(cam);
+      crowd.update(dt, { x: player.x, z: player.z, y: player.y, look: player.look, racing: true }, cam.getPosition());
+      city.update({ x: player.x + player.look.x * 60, z: player.z + player.look.z * 60 }, 5);
+      lights.update(dt, night, player);
+      promenade.update(t);
+      trees.update(t);
+      boats.update(t, cam.getPosition());
+      water.update(dt);
+      return;
+    }
+    day.indoors(!!play.inside);
     if (!started) {
       const a = 0.5 + t * 0.012;
       cam.setPosition(-172 + Math.sin(a * 2) * 5, 13 + Math.sin(t * 0.09) * 1.5, -96 + t * 0.5);
@@ -322,21 +385,29 @@ async function boot() {
         player.z = q.z;
         player.yaw = (promenade.fair.wheel.yaw || 0) + Math.PI;
         player.rideTime += dt;
-        if (player.rideTime > 16) win('wheel', 'You can see all of it from up here.');
+      }
+      if (play.talk.who) input.x = input.y = 0;
+      play.update(dt, night);
+      if (player.knock) {
+        // thrown sideways
+        const k = player.knock;
+        [player.x, player.z] = player.world.collide(player.x + k.x * dt * k.t * 4, player.z + k.z * dt * k.t * 4, 0.32, player.y + 0.1);
+        if ((k.t -= dt) <= 0) player.knock = null;
       }
       player.update(dt);
       interact(dt);
       hud.clock(hour);
-      if (night > 0.75) win('night', 'Monaco is better with the lights on.');
       for (const e of player.events) {
-        sound.play(e);
+        sound.play(e === 'step' && play.inside ? 'heel' : e);
         if (e.startsWith('splash')) {
           drops.burst(player.x, player.level0, player.z, 90, 4.4);
           drink = null;
           sipping = 0;
           hud.drink(null);
-          if (e === 'splash') win('harbor', 'Refreshing. Swim up to any quay to climb out.');
-          else win('pool', 'The best pool in town, all to yourself.');
+          if (!play.swum) {
+            play.swum = true;
+            hud.toast(e === 'splash' ? 'Refreshing. Swim up to any quay to climb out.' : 'The best pool in town, all to yourself.');
+          }
         }
         if (e === 'climb') drops.burst(player.x, player.level0, player.z, 26, 2);
       }
@@ -353,7 +424,6 @@ async function boot() {
           1.5,
         );
       }
-      if (Math.hypot(player.x - casino[0], player.z - casino[1]) < 26) win('casino', 'Look the part. That is half of it.');
       const wet = player.state === 'swim';
       water.swimmer(player.x, player.z, wet ? 0.45 + Math.min(1, player.speed * 0.5) : 0);
       hud.minimap(player);
@@ -366,13 +436,14 @@ async function boot() {
           cv = q.v;
         }
       }
-      sound.update(
-        dt,
-        Math.max(0, 1 - Math.abs(world.sdf(world.land, player.x, player.z)) / 6),
-        Math.max(0, 1 - near / 38) * (0.3 + cv / 12),
-        Math.max(0, 1 - Math.hypot(player.x - promenade.fair.round.x, player.z - promenade.fair.round.z) / 55),
+      sound.listen(cam);
+      sound.update(dt, {
+        sea: Math.max(0, 1 - Math.abs(world.sdf(world.land, player.x, player.z)) / 6),
+        traffic: Math.max(0, 1 - near / 38) * (0.3 + cv / 12),
+        fair: Math.max(0, 1 - Math.hypot(player.x - promenade.fair.round.x, player.z - promenade.fair.round.z) / 55),
         night,
-      );
+        ...play.ambience(),
+      });
       let best = 'Monaco',
         bd = 1;
       for (const [x, z, r, n] of PLACES) {
@@ -382,10 +453,11 @@ async function boot() {
           best = n;
         }
       }
-      if (best !== place) {
-        place = best;
-        $('place').textContent = best;
-      }
+      if (!play.inside) hud.place(best);
+    }
+    if (play.inside) {
+      crowd.update(dt, { x: player.x, z: player.z, y: player.y, look: player.look, inside: true }, c);
+      return;
     }
     const eye = started ? player : { x: start[0], z: start[1], y: null, look: null };
     for (const q of traffic.cars) q.solid.fast = q.v > 1.5;
@@ -420,7 +492,8 @@ async function boot() {
     input.lock();
     sound.start();
     document.body.classList.add('playing');
-    hud.toast('Friday afternoon. No plans.');
+    hud.toast('Friday afternoon. The race is on Sunday. The town is yours.');
+    sound.warm('h1', 'h2', 'h3', 'h4', 'y1', 'y3', 'c5', 'c6', 'eng');
   };
   $('start').addEventListener('click', go);
   Object.assign(window, {
@@ -434,6 +507,8 @@ async function boot() {
       cafe,
       boats,
       props,
+      circuit,
+      lap,
       promenade,
       city,
       traffic,
@@ -447,15 +522,60 @@ async function boot() {
       web,
       update,
       go,
-      casino,
       gate,
       order,
-      time: (h) => {
-        if (h != null) hour = h;
-        return hour;
-      },
+      play,
+      race,
+      garage,
+      shops,
+      wardrobe,
+      sound,
+      time,
     },
   });
+}
+
+// your own car, the row outside the casino, the bikes and the boats
+function fleet(garage, world) {
+  garage.car('rossa', -165.5, -12.6, 1.71, { mine: true });
+  const row = ['toro', 'corsa', 'phaeton', 'lime', 'spider', 'wren', 'silver'];
+  let n = 0;
+  for (let k = 0; k < 40 && n < row.length; k++) {
+    const x = 299.5 + k * 0.72 * 0.9,
+      z = -469.5 - k * 0.69 * 0.9;
+    if (Math.hypot(...world.collide(x, z, 2.1, 0).map((v, i) => v - [x, z][i])) > 0.02) continue;
+    garage.car(row[n++], x, z, 0.76, { valet: true });
+  }
+  for (let i = 0; i < 5; i++) garage.bike(-172.4 + i * 0.95, -17.6 - i * 0.12, 0.1, { locked: true });
+  // the first bit of open water beside the quay long enough for a boat
+  const put = (size, x0, z0, need) => {
+    for (let q = 0; q < 60; q += 1.5)
+      for (let a = 0; a < 32; a++) {
+        const x = x0 + Math.sin(a * 0.196) * q,
+          z = z0 + Math.cos(a * 0.196) * q;
+        if (world.sdf(world.land, x, z) > -need) continue;
+        for (let h = 0; h < 8; h++) {
+          const yaw = h * 0.3927;
+          let ok = true;
+          for (const f of [-1, -0.5, 0, 0.5, 1]) {
+            const px = x + Math.sin(yaw) * f * (size === 'yacht' ? 13 : 5),
+              pz = z + Math.cos(yaw) * f * (size === 'yacht' ? 13 : 5),
+              c = world.collide(px, pz, need, 0);
+            if (world.sdf(world.land, px, pz) > -need || Math.hypot(c[0] - px, c[1] - pz) > 0.05) ok = false;
+          }
+          if (!ok) continue;
+          // point it at open water
+          const clear = (w) => {
+            let d = 5;
+            while (d < 90 && world.sdf(world.land, x + Math.sin(w) * d, z + Math.cos(w) * d) < -need) d += 3;
+            return d;
+          };
+          return garage.boat(size, x, z, clear(yaw) > clear(yaw + Math.PI) ? yaw : yaw + Math.PI, { locked: true });
+        }
+      }
+  };
+  put('speed', -128, -14, 2);
+  put('yacht', -118, -20, 4);
 }
 
 // on the promenade, by the flags, with the harbor on one side
@@ -468,8 +588,8 @@ function startPoint(world, promenade) {
 // who is sitting, serving and standing around, and where
 function settle(cafe, promenade) {
   const r = mulberry32(12),
-    men = ['b2', 'm3', 'm12', 'm14', 'm16', 'm06', 'm10', 'm01'],
-    women = ['f5', 'fp2', 'f1', 'f8', 'f17', 'bf4', 'f3', 'f12', 'f15', 'bf3'],
+    men = MEN,
+    women = LADIES,
     pick = () => (r() < 0.5 ? men[Math.floor(r() * men.length)] : women[Math.floor(r() * women.length)]),
     out = [{ ...cafe.barista, who: 'waiter', clip: 'idle' }];
   for (const [t, s] of [
@@ -538,10 +658,29 @@ function daylight(app, water, reflect, lights) {
   app.scene.fog.type = pc.FOG_EXP2;
   app.scene.fog.density = 0.00013;
   let lit = -1;
+  let room = null;
   return {
     sun,
     sky,
     frame: null,
+    // indoors the sun is off and the lamps do the work
+    indoors(on) {
+      if (on) {
+        // one soft light from the ceiling, for shadows under the tables
+        sun.enabled = true;
+        twin.enabled = false;
+        sun.setEulerAngles(16, 0, 11);
+        sun.light.intensity = 1.25;
+        sun.light.color = new pc.Color(1, 0.93, 0.82);
+        app.scene.fog.density = 0;
+        app.scene.exposure = 0.88;
+        app.scene.skyboxIntensity = 0.42;
+      }
+      if (on !== room) {
+        room = on;
+        this.bloom = 9;
+      }
+    },
     // shadows close to you are redrawn every frame, the ones further off take turns
     shadows() {
       const T = (this.turn = (this.turn || 0) + 1) % 4;
@@ -558,7 +697,7 @@ function daylight(app, water, reflect, lights) {
         c = Sky.tint(deg),
         up = smooth(-1.5, 5, deg),
         m = Math.max(...c),
-        I = dark ? 0.6 * smooth(-3.5, -8, deg) : 3.3 * up * (0.4 + 0.6 * m),
+        I = dark ? 0.6 * smooth(-3.5, -8, deg) : 3.75 * up * (0.4 + 0.6 * m),
         col = dark ? [0.66, 0.77, 1] : c.map((v) => v / m);
       q.setFromDirections(pc.Vec3.UP, new pc.Vec3(...D));
       for (const l of [sun, twin]) {
@@ -571,8 +710,8 @@ function daylight(app, water, reflect, lights) {
       const fog = sky.haze(deg, night);
       app.scene.fog.color = new pc.Color(...fog.map((v) => Math.pow(clamp(v, 0, 1), 1 / 2.2)));
       app.scene.fog.density = lerp(0.00013, 0.00022, night);
-      app.scene.exposure = lerp(0.92, 2.1, night);
-      app.scene.skyboxIntensity = lerp(1.45, 2.4, smooth(14, 0, deg)) + 2.4 * night;
+      app.scene.exposure = lerp(0.84, 2.1, night);
+      app.scene.skyboxIntensity = lerp(1.12, 2.3, smooth(14, 0, deg)) + 2.4 * night;
       water.light(
         D,
         col.map((v, i) => v * I * [1.9, 1.7, 1.5][i]),

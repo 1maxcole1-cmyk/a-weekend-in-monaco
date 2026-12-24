@@ -50,6 +50,32 @@ const SHAPES = {
     [2.0, 0.88, 0.18, 0.52, 0.52, 0.7],
     [2.26, 0.66, 0.24, 0.38, 0.38, 0.54],
   ],
+  // long bonnet, short tail
+  gt: [
+    [-2.28, 0.78, 0.42, 0.88, 0.88, 0.7],
+    [-2.16, 0.95, 0.27, 0.97, 0.98, 0.78],
+    [-1.55, 1.0, 0.16, 0.93, 1.08, 0.6],
+    [-0.95, 0.98, 0.14, 0.84, 1.23, 0.54],
+    [-0.3, 0.95, 0.14, 0.8, 1.24, 0.54],
+    [0.6, 0.96, 0.14, 0.8, 0.88, 0.7],
+    [1.0, 0.97, 0.15, 0.79, 0.79, 0.8],
+    [1.75, 0.96, 0.17, 0.7, 0.7, 0.78],
+    [2.2, 0.84, 0.19, 0.53, 0.53, 0.66],
+    [2.4, 0.66, 0.24, 0.42, 0.42, 0.54],
+  ],
+  // the big saloon: upright, square shouldered, in no hurry
+  grand: [
+    [-2.78, 0.84, 0.44, 0.94, 0.94, 0.7],
+    [-2.62, 0.96, 0.3, 1.07, 1.08, 0.76],
+    [-1.75, 1.0, 0.24, 1.11, 1.46, 0.64],
+    [-1.05, 1.0, 0.24, 1.1, 1.66, 0.65],
+    [0.3, 1.0, 0.24, 1.09, 1.66, 0.66],
+    [0.95, 1.0, 0.24, 1.09, 1.22, 0.76],
+    [1.25, 0.99, 0.25, 1.08, 1.08, 0.84],
+    [2.45, 0.97, 0.29, 1.04, 1.04, 0.82],
+    [2.76, 0.93, 0.33, 1.0, 1.0, 0.78],
+    [2.86, 0.88, 0.38, 0.95, 0.95, 0.72],
+  ],
   van: [
     [-2.6, 0.92, 0.42, 1.2, 2.0, 0.86],
     [-2.55, 0.96, 0.32, 1.2, 2.1, 0.88],
@@ -105,7 +131,7 @@ const spline = (K, n = 4) => {
 
 // The body is one smooth skin wrapped over cross-sections from tail to nose, with the wheel arches cut out of its lower edge.
 // Paint, glass, headlights and tail lights are different patches of that same skin.
-export function carMesh(kind, col, fine = 5) {
+export function carMesh(kind, col, fine = 5, col2 = col) {
   const C = new MB(),
     M = new MB(),
     G = new MB(),
@@ -113,7 +139,8 @@ export function carMesh(kind, col, fine = 5) {
     S0 = SHAPES[kind],
     nose = S0[S0.length - 1][0],
     tail = S0[0][0],
-    R = kind === 'super' ? 0.345 : kind === 'suv' || kind === 'van' ? 0.36 : kind === 'city' ? 0.3 : 0.325,
+    low = kind === 'super' || kind === 'gt',
+    R = low ? 0.35 : kind === 'grand' ? 0.39 : kind === 'suv' || kind === 'van' ? 0.36 : kind === 'city' ? 0.3 : 0.325,
     Ra = R + 0.055,
     zf = nose * 0.62,
     zr = -nose * (kind === 'van' ? 0.6 : 0.62),
@@ -198,7 +225,9 @@ export function carMesh(kind, col, fine = 5) {
       return k[4] - k[3];
     },
     slope = (z) => Math.abs(read(Math.min(nose, z + 0.05))[4] - read(Math.max(tail, z - 0.05))[4]) / 0.1,
-    pillars = { sedan: [-0.28, -1.2], city: [-0.12, -1.05], suv: [-0.2, -1.2], super: [-0.62], van: [0.72] }[kind];
+    pillars = { sedan: [-0.28, -1.2], city: [-0.12, -1.05], suv: [-0.2, -1.2], super: [-0.62], gt: [-0.78], grand: [-0.32, -1.32], van: [0.72] }[
+      kind
+    ];
   for (let i = 0; i < nr - 1; i++)
     for (let j = 0; j < np - 1; j++) {
       const z = (zz[i] + zz[i + 1]) / 2,
@@ -207,7 +236,7 @@ export function carMesh(kind, col, fine = 5) {
         y = (rows[i][j][1] + rows[i][j + 1][1]) / 2,
         end = z > nose - 0.05 || z < tail + 0.04;
       let m = C,
-        c = col;
+        c = j >= 5 && !(kind === 'grand' && j === 5) ? col2 : col;
       if (cab && j >= 6 && j <= 7 && !steep) {
         if (!pillars.some((p) => Math.abs(z - p) < 0.05) && !(kind === 'van' && z < 0.7)) {
           m = M;
@@ -219,7 +248,7 @@ export function carMesh(kind, col, fine = 5) {
       } else if (cab && steep && j >= 8 && !(kind === 'van' && z < 0)) {
         m = M;
         c = glass;
-      } else if (cab && steep && kind === 'super' && j === 7) {
+      } else if (cab && steep && low && j === 7) {
         m = M;
         c = black;
       }
@@ -286,21 +315,52 @@ export function carMesh(kind, col, fine = 5) {
   M.box(0, e[2] + 0.13, nose + 0.062, 0.5, 0.11, 0.012, [220, 220, 214]);
   M.box(0, t[2] + (kind === 'van' ? 0.2 : 0.16), tail - 0.062, 0.5, 0.11, 0.012, [220, 220, 214]);
   M.box(0, R * 0.75, 0, my[1] * 1.72, R * 0.8, (zf - zr) * 1.28, [8, 8, 9]); // underneath
-  const mz = kind === 'van' ? 1.35 : nose * (kind === 'super' ? 0.3 : 0.36),
+  const mz = kind === 'van' ? 1.35 : nose * (low ? 0.3 : 0.36),
     mk = read(mz);
   for (const s of [1, -1]) {
     M.sphere(s * (mk[1] + 0.1), mk[3] + 0.09, mz, 0.1, fine > 3 ? col : black, 8, 0.72);
-    for (const p of [-0.2, ...(kind === 'super' || kind === 'van' ? [] : [-1.05]), mz * 0.95]) {
+    for (const p of [-0.2, ...(low || kind === 'van' ? [] : [-1.05]), mz * 0.95]) {
       const k = read(p);
       if (Math.abs(p - zr) < Ra + 0.02) continue;
       M.box(s * k[1] * 0.996, k[2] + (k[3] - k[2]) * 0.52, p, 0.012, (k[3] - k[2]) * 0.62, 0.012, [12, 12, 13]);
     }
-    for (const p of [-0.42, ...(kind === 'super' || kind === 'van' ? [] : [-1.2])]) {
+    for (const p of [-0.42, ...(low || kind === 'van' ? [] : [-1.2])]) {
       const k = read(p);
       if (Math.abs(p - zr) > Ra) M.box(s * k[1] * 1.0, k[2] + (k[3] - k[2]) * 0.8, p, 0.03, 0.03, 0.15, [150, 152, 156]);
     }
   }
   if (kind === 'super') M.box(0, t[4] + 0.2, tail + 0.16, t[1] * 1.7, 0.03, 0.24, black);
+  if (low && fine > 3) {
+    // splitter, skirts, intakes, diffuser and four exhausts
+    M.box(0, e[2] - 0.03, nose - 0.12, e[1] * 2.05, 0.025, 0.42, black);
+    for (const q of [1, -1]) {
+      M.box(q * (my[1] - 0.02), my[2] + 0.02, 0, 0.09, 0.05, (zf - zr) * 0.62, black);
+      const k = read(-0.95);
+      M.box(q * k[1] * 0.985, k[2] + (k[3] - k[2]) * 0.62, -0.72, 0.03, 0.2, 0.46, [9, 9, 10]);
+      M.box(q * e[1] * 0.62, e[2] + 0.1, nose + 0.05, 0.36, 0.13, 0.05, [9, 9, 10]);
+      for (const u of [0.2, 0.34]) {
+        M.tube([q * u, t[2] + 0.02, tail + 0.05], [q * u, t[2] + 0.02, tail - 0.1], 0.05, [150, 152, 156], 12);
+        M.tube([q * u, t[2] + 0.02, tail - 0.09], [q * u, t[2] + 0.02, tail - 0.102], 0.038, [8, 8, 8], 12);
+      }
+    }
+    for (let k = -3; k <= 3; k++) M.box(k * 0.17, t[2] - 0.07, tail + 0.06, 0.02, 0.13, 0.34, black);
+    M.box(0, read(0.4)[3] + 0.02, zf - 0.5, 0.5, 0.012, 0.3, black);
+  }
+  if (kind === 'grand') {
+    // a grille like the front of a bank, chrome along the sides, and a small silver lady
+    const ch = [206, 208, 212];
+    M.box(0, 0.72, nose + 0.03, 0.72, 0.56, 0.07, ch);
+    M.box(0, 0.71, nose + 0.062, 0.64, 0.48, 0.03, [24, 25, 28]);
+    for (let k = -8; k <= 8; k++) M.box(k * 0.038, 0.71, nose + 0.078, 0.013, 0.47, 0.02, ch);
+    M.tube([0, 1.0, nose - 0.02], [0, 1.1, nose - 0.05], 0.016, ch, 8, 0.005);
+    for (const q of [1, -1]) {
+      M.quad([0, 1.09, nose - 0.05], [q * 0.05, 1.12, nose - 0.13], [q * 0.05, 1.07, nose - 0.12], [0, 1.05, nose - 0.04], ch);
+      M.box(q * my[1] * 0.99, my[2] + 0.06, -0.1, 0.03, 0.05, (zf - zr) * 0.66, ch);
+      M.box(q * my[1] * 0.965, my[3] - 0.01, -0.35, 0.02, 0.018, 2.9, ch);
+    }
+    M.box(0, e[2] + 0.03, nose + 0.04, 1.5, 0.05, 0.05, ch);
+    M.box(0, t[2] + 0.03, tail - 0.04, 1.5, 0.05, 0.05, ch);
+  }
   if (kind === 'suv') for (const s of [1, -1]) M.box(s * 0.6, 1.8, -0.7, 0.04, 0.05, 2, [120, 122, 126]);
   const wheels = [];
   for (const z of [zf, zr]) for (const s of [1, -1]) wheels.push([s * (read(z)[1] - 0.115), R, z, s]);
@@ -468,7 +528,7 @@ function scooterMesh(col) {
 }
 
 // ---------- the road network ----------
-class Roads {
+export class Roads {
   constructor(world) {
     this.world = world;
     const key = (x, z) => Math.round(x * 5) + ',' + Math.round(z * 5),
@@ -525,6 +585,7 @@ class Roads {
             l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
           pts.push([L[i][0] - ((b[1] - a[1]) / l) * off, L[i][1] + ((b[0] - a[0]) / l) * off]);
         }
+        if (!this.settle(pts, q.cls)) return;
         const s = [0];
         for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
         if (s[s.length - 1] < 1) return;
@@ -549,10 +610,57 @@ class Roads {
       const lanes = Math.max(1, Math.min(2, q.lanes || 1));
       for (let i = 0; i < lanes; i++) mk(P, lanes === 1 ? (wide >= 5.5 ? -0.95 : 0) : (i - 0.5) * Math.min(3.2, wide / 2));
     } else {
-      const o = clamp(wide / 4, 1.35, 1.75);
+      const o = clamp(wide / 4, 1.35, 1.6);
       mk(P, o);
       mk([...P].reverse(), o);
     }
+  }
+  // nudge a lane until the whole width of a car is on the tarmac. If the street is too tight for that, nobody drives there
+  settle(pts, cls) {
+    const W = this.world,
+      f = (x, z) => W.sdf(W.road, x, z),
+      need = 1.3;
+    for (let i = pts.length - 1; i > 0; i--) {
+      const a = pts[i - 1],
+        b = pts[i],
+        n = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3);
+      for (let k = n; k > 0; k--) pts.splice(i, 0, [lerp(a[0], b[0], k / (n + 1)), lerp(a[1], b[1], k / (n + 1))]);
+    }
+    for (let pass = 0; pass < 14; pass++) {
+      for (const p of pts) {
+        const d = f(p[0], p[1]);
+        if (d >= need) continue;
+        const gx = f(p[0] + 0.8, p[1]) - f(p[0] - 0.8, p[1]),
+          gz = f(p[0], p[1] + 0.8) - f(p[0], p[1] - 0.8),
+          l = Math.hypot(gx, gz);
+        if (l < 0.05) continue;
+        const m = Math.min(0.35, need - d);
+        p[0] += (gx / l) * m;
+        p[1] += (gz / l) * m;
+      }
+      for (let i = 1; i < pts.length - 1; i++) for (const k of [0, 1]) pts[i][k] = pts[i][k] * 0.7 + (pts[i - 1][k] + pts[i + 1][k]) * 0.15;
+    }
+    let bad = 0;
+    for (const p of pts) if (f(p[0], p[1]) < 0.85) bad++;
+    return bad / pts.length < (cls < 2 ? 0.2 : 0.08);
+  }
+  // how far a spot is from the nearest lane
+  laneGap(x, z) {
+    if (!this.cells) {
+      this.cells = new Map();
+      for (const e of this.edges)
+        for (let d = 0; d <= e.len; d += 1.5) {
+          const p = this.at(e, d),
+            k = Math.floor(p[0] / 8) * 4096 + Math.floor(p[1] / 8);
+          if (!this.cells.has(k)) this.cells.set(k, []);
+          this.cells.get(k).push(p);
+        }
+    }
+    let b = 9;
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const p of this.cells.get((Math.floor(x / 8) + i) * 4096 + Math.floor(z / 8) + j) || []) b = Math.min(b, Math.hypot(p[0] - x, p[1] - z));
+    return b;
   }
   at(e, d) {
     const s = e.s;
@@ -566,10 +674,10 @@ class Roads {
 }
 
 export class Traffic {
-  constructor(app, world, reflect, count = 46) {
+  constructor(app, world, reflect, roads, count = 46) {
     this.app = app;
     this.world = world;
-    this.roads = new Roads(world);
+    this.roads = roads;
     this.r = mulberry32(4);
     this.cars = [];
     const dev = app.graphicsDevice,
@@ -793,12 +901,18 @@ export class Traffic {
           blocked = true;
         }
       };
-      if (Math.abs((player.y || 0) - (c.y || 0)) < 2.5) care(player.x, player.z, 0.75);
+      if (Math.abs((player.y || 0) - (c.y || 0)) < 2.5) care(player.x, player.z, player.car ? 1.4 : 0.75);
+      for (const o of this.avoid || [])
+        if (o.type !== 'boat' && (o.x - c.x) ** 2 + (o.z - c.z) ** 2 < 400)
+          for (const k of o.half > 1.5 ? [-0.7, 0, 0.7] : [0])
+            care(o.x + Math.sin(o.yaw) * o.half * k, o.z + Math.cos(o.yaw) * o.half * k, o.w * 0.75);
       if (dist < 90) for (const q of people) if (!q.fixed) care(q.x, q.z, 0.3);
       if (gap < 1e8) max = Math.min(max, Math.max(0, (gap - 1.6) * 0.85));
       const acc = max > c.v ? 2.6 : -7.5;
       c.v = max > c.v ? Math.min(max, c.v + acc * dt) : Math.max(max, c.v + acc * dt);
-      c.wait = c.v < 0.25 && !blocked ? c.wait + dt : 0;
+      c.jam = c.v < 0.25 && blocked ? (c.jam || 0) + dt : 0; // somebody has left a car in the road
+      if (c.jam > 9 && dist > 45) c.wait = 99;
+      else c.wait = c.v < 0.25 && !blocked ? c.wait + dt : 0;
       if (blocked && c.v < 0.4 && dist < 9) {
         c.honk = (c.honk || 0) + dt;
         if (c.honk > 2.5) {
@@ -833,7 +947,7 @@ export class Traffic {
       c.y = c.y == null ? y : lerp(c.y, y, 1 - Math.exp(-14 * dt));
       c.pitch = lerp(c.pitch, -Math.atan2(hf - hb, b * 2), 1 - Math.exp(-8 * dt));
       c.spin += (c.v * dt) / c.type.R;
-      Object.assign(c.solid, { x: c.x, z: c.z, yaw: c.yaw });
+      Object.assign(c.solid, { x: c.x, z: c.z, yaw: c.yaw, speed: c.v });
       const show = dist < 260;
       if (c.e.enabled !== show) c.e.enabled = show;
       if (!show) continue;

@@ -4,7 +4,7 @@ import { grime, matte, skin } from './materials.js';
 import { KERB } from './world.js';
 
 // The part of town you can walk around in
-export const AREA = { x0: -440, z0: -560, x1: 620, z1: 460 };
+export const AREA = { x0: -440, z0: -740, x1: 620, z1: 460 };
 const CELL = 2,
   TILE = 160;
 
@@ -247,7 +247,7 @@ export function makeGround(app, world, reflect) {
     wood: grime(matte({ gloss: 0.25 }), 'planks'),
     pool: grime(matte({ gloss: 0.5 }), 'tiles'),
   };
-  M.road.diffuse = new pc.Color(1.45, 1.45, 1.46);
+  M.road.diffuse = new pc.Color(1.06, 1.06, 1.08);
   M.paving.diffuse = new pc.Color(1.72, 1.55, 1.46);
   M.plaza.diffuse = new pc.Color(1.16, 1.11, 1.04);
   M.grass.diffuse = new pc.Color(0.62, 0.72, 0.5);
@@ -290,6 +290,7 @@ function paint(world) {
   const on = (p, d) => world.sdf(world.road, p[0], p[1]) > d,
     isIn = (p) => p[0] > AREA.x0 && p[0] < AREA.x1 && p[1] > AREA.z0 && p[1] < AREA.z1;
   let k = 0;
+  world.zebras = [];
   for (const [width, cls, lanes, oneway, flat] of world.map.roads) {
     k++;
     if (width < 5.6) continue;
@@ -321,6 +322,10 @@ function paint(world) {
           b = pts[i],
           l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1,
           d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let hw = 0;
+        while (hw < 12 && (on([b[0] - d[1] * hw, b[1] + d[0] * hw], 0) || on([b[0] + d[1] * hw, b[1] - d[0] * hw], 0))) hw += 0.5;
+        if (hw > 9 || world.zebras.some((q) => Math.hypot(q.x - b[0], q.z - b[1]) < 9)) continue; // not across a junction
+        world.zebras.push({ x: b[0], z: b[1], dx: d[0], dz: d[1], w: hw });
         for (let o = -width; o <= width; o += 0.95) {
           const c = [b[0] - d[1] * o, b[1] + d[0] * o],
             p = [c[0] - d[0] * 1.5, c[1] - d[1] * 1.5],

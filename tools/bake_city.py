@@ -23,6 +23,7 @@ for e in ov:
         elif e.get('m'): piers+=poly(e)
 PIER=ras(piers,pierL)&SEA
 LAND=((1-SEA)|PIER).astype(np.uint8)
+_l=json.load(open(R+'lap.json')); LAPL=ras([],[([tuple(p) for p in _l]+[tuple(_l[0])],22)]); PIER&=(1-ras([],[([tuple(p) for p in _l]+[tuple(_l[0])],13)])); LAND|=LAPL; SEA&=(1-LAPL)
 n,lab,st,_=cv2.connectedComponentsWithStats(LAND,connectivity=8)
 for i in range(1,n):
     if st[i,4]<14: LAND[lab==i]=0
@@ -84,9 +85,26 @@ for i,(r,A,t,I) in enumerate(raw):
         if area(r)<0: r=r[::-1]
     r2.append((r,A,t,I))
 print('dropped',len(drop),'trimmed',len(inset)); raw=r2
+# ---- the race circuit: keep every building clear of it
+LAP=np.array(json.load(open(R+'lap.json'))); NL=len(LAP); TUN=(556,728)
+LAPH=np.interp(np.arange(NL),[0,40,64,80,120,160,200,240,280,320,360,400,440,480,520,556,600,640,680,728,760,800,840,900,1040,1080,1120,NL],[5.6,6.6,8.2,9.4,15.4,22.8,30,36.6,43,45.5,41,33,24.5,17.5,11.5,8.8,8.2,7.6,6.9,5.2,3.6,2.15,1.95,1.95,2.5,3.2,4.4,5.6]); LAPH=ni.gaussian_filter1d(LAPH,9,mode='wrap')
+from shapely.geometry import LineString
+lapA=LineString(np.vstack([LAP,LAP[:1]])).buffer(6.3); lapT=LineString(LAP[TUN[0]:TUN[1]+1]).buffer(7.6,cap_style=2); r3=[]; cut=0
+for r,A,t,I in raw:
+    p=Polygon(r,[h for h in I if len(h)>3]).buffer(0)
+    if not p.intersects(lapA) and not p.intersects(lapT): r3.append((r,A,t,I)); continue
+    d=p.difference(lapA).difference(lapT); cut+=1
+    for q in (d.geoms if hasattr(d,'geoms') else [d]):
+        q=q.simplify(.2)
+        if q.is_empty or q.geom_type!='Polygon' or q.area<40: continue
+        c=list(q.exterior.coords)[:-1]
+        if area(c)<0: c=c[::-1]
+        r3.append((c,q.area,dict(t),[list(h.coords) for h in q.interiors]))
+raw=r3; print('buildings trimmed for the circuit',cut)
 # ---- streets
 WID={'primary':9,'secondary':8,'tertiary':7,'residential':6,'living_street':5,'service':4.2,'unclassified':5.5,'primary_link':5,'secondary_link':5}
 roads=[];walk=[];
+roads.append(([tuple(p) for p in LAP]+[tuple(LAP[0])],10.6,'race',2,True))
 for e in ov:
     t=T(e);h=t.get('highway')
     if not h or not e.get('g') or e['k']!='w': continue
@@ -107,8 +125,9 @@ ROAD=ras([],[(g,w) for g,w,*_ in roads])&LAND&(1-PIER)
 ROAD=cv2.morphologyEx(ROAD,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
 near=cv2.dilate(BLD,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(5,5)))
 ROAD&=(1-near)
+LAPR=ras([],[(roads[0][0],10.6)]); ROAD|=LAPR&LAND&(1-PIER)
 # keep the quay edge walkable
-edge=cv2.erode(LAND,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(7,7)),borderValue=1); ROAD&=edge
+edge=cv2.erode(LAND,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(7,7)),borderValue=1); ROAD&=(edge|LAPR)
 n,lab,st,_=cv2.connectedComponentsWithStats(ROAD,connectivity=4)
 for i in range(1,n):
     if st[i,4]<60: ROAD[lab==i]=0
@@ -117,7 +136,7 @@ for e in ov:
     t=T(e)
     if t.get('landuse') in('grass','forest','flowerbed','orchard','meadow','cemetery') or t.get('leisure') in('garden','park') or t.get('natural') in('wood','scrub','grassland'): G+=poly(e)
     if t.get('natural')=='beach': SAND+=poly(e)
-    if t.get('leisure')=='swimming_pool' and t.get('location')!='indoor': POOL+=[(o,I) for o,I in poly(e) if abs(area(o))>40]
+    if t.get('leisure')=='swimming_pool' and t.get('location')!='indoor': POOL+=[(o,I) for o,I in poly(e) if abs(area(o))>40 and np.min(np.hypot(LAP[:,0]-np.mean([q[0] for q in o]),LAP[:,1]-np.mean([q[1] for q in o])))>14]
 GR=ras(G)&LAND&(1-ROAD)&(1-near)
 foot=ras([],[(g,2.4) for g,*_ in walk]); GR&=(1-foot)
 SD=ras(SAND)&LAND&(1-BLD); PL=ras(POOL)&LAND&(1-BLD); GR&=(1-PL)&(1-SD); ROAD&=(1-PL)
@@ -176,7 +195,8 @@ import scipy.sparse as sp, scipy.sparse.linalg as spl
 def level(H,lv):
     # every street is a string of points 2 m apart. Find heights that follow the hill, bend gently, agree at crossings and agree
     # wherever two streets touch, then hold each street flat from side to side
-    Hs=cv2.GaussianBlur(H,(0,0),5); PT=[];Wd=[];chain=[]
+    Hs=cv2.GaussianBlur(H,(0,0),5); PT=[];Wd=[];chain=[];known={}
+    lapTree=cKDTree(LAP)
     for g,w,h,*_ in roads:
         pts=[]
         for a,b in zip(g,g[1:]):
@@ -184,7 +204,10 @@ def level(H,lv):
         pts.append(g[-1]); run=[]
         for x,z in pts:
             ok=X0+1<x<X0+W-1 and Z0+1<z<Z0+W-1 and LOW[int(z-Z0),int(x-X0)]==lv
-            if ok: run.append(len(PT)); PT.append((x,z)); Wd.append(w)
+            if ok:
+                run.append(len(PT))
+                if h=='race': known[len(PT)]=float(LAPH[lapTree.query((x,z))[1]])
+                PT.append((x,z)); Wd.append(w)
             elif run: chain.append(run); run=[]
         if run: chain.append(run)
     P_=np.array(PT);Wd=np.array(Wd);n=len(P_); base=Hs[(P_[:,1]-Z0).astype(int),(P_[:,0]-X0).astype(int)]
@@ -192,7 +215,7 @@ def level(H,lv):
     def row(ix,v,b):
         nonlocal k
         R.extend([k]*len(ix));Cc.extend(ix);V.extend(v);B.append(b);k+=1
-    for i in range(n): row([i],[.12],.12*base[i])
+    for i in range(n): row([i],[12 if i in known else .12],12*known[i] if i in known else .12*base[i])
     for r in chain:
         for a,b in zip(r,r[1:]): row([a,b],[.5,-.5],0)
         for a,b,c in zip(r,r[1:],r[2:]): row([a,b,c],[2,-4,2],0)
@@ -218,6 +241,17 @@ def level(H,lv):
     wgt=np.clip(1-(em-2.6)/7,0,1).astype(np.float32); wgt=wgt*wgt*(3-2*wgt); H2=H*(1-wgt)+near_h*wgt; return cv2.GaussianBlur(H2,(0,0),1.1)
 H=level(H,0); HL=level(HL,1); HL=np.where(LOW>0,HL,HL)
 H0=H; H=np.where(LOW>0,HL,H0)
+# the tunnel is cut in as a trench with a road at the bottom. The game puts the walls and roof on
+tl=ras([],[([tuple(p) for p in LAP[TUN[0]-2:TUN[1]+3]],18)]); yy,xx=np.nonzero(cv2.dilate(tl,np.ones((5,5),np.uint8))); dq,iq=cKDTree(LAP).query(np.column_stack([xx+.5+X0,yy+.5+Z0]));
+inT=(iq>=TUN[0]-2)&(iq<=TUN[1]+2); H[yy[inT],xx[inT]]=LAPH[iq[inT]]; H0[yy[inT],xx[inT]]=LAPH[iq[inT]]
+# the ground meets each building at one clean line: carry the street level in under the walls, then smooth it
+if 1:
+    free=(BLD==0).astype(np.uint8); _,lb=cv2.distanceTransformWithLabels(1-free,cv2.DIST_L2,5,labelType=cv2.DIST_LABEL_PIXEL); f_=free>0
+    lt=np.zeros(lb.max()+1,np.float32); lt[lb[f_]]=H[f_]; di=cv2.distanceTransform(BLD,cv2.DIST_L2,5); Hf=np.where(f_,H,lt[lb]).astype(np.float32); wB=np.clip(1-(di-3)/6,0,1); Hf=np.where(f_,H,Hf*wB+H*(1-wB)).astype(np.float32)
+    nearB=np.clip(1-(cv2.distanceTransform(free,cv2.DIST_L2,5)-2)/3,0,1)*(ROAD==0); fr_=free.astype(np.float32); sm_=cv2.GaussianBlur(H*fr_,(0,0),2.6)/np.maximum(cv2.GaussianBlur(fr_,(0,0),2.6),1e-3); H=(Hf*(1-nearB)+sm_*nearB).astype(np.float32); H0=np.where(LOW>0,H0,H)
+# last word on the lap: flat from kerb to kerb, blended into the street around it
+dl,il=cKDTree(LAP).query(np.column_stack([XX.ravel(),ZZ.ravel()]),k=2); wl_=1/np.maximum(dl,.05); lh=((LAPH[il]*wl_).sum(1)/wl_.sum(1)).reshape(S,S); dl=dl[:,0].reshape(S,S); wl_=np.clip(1-(dl-5.9)/4,0,1); wl_=(wl_*wl_*(3-2*wl_)).astype(np.float32)
+H=(H*(1-wl_)+lh*wl_).astype(np.float32); H0=np.where(LOW>0,H0,H)
 H[PL>0]=0
 plb=cv2.dilate(PL,np.ones((9,9),np.uint8))
 n,lab=cv2.connectedComponents(plb); 
@@ -235,7 +269,7 @@ dr=cv2.distanceTransform(1-ROAD,cv2.DIST_L2,5); ped=ras([p for e in ov if (T(e).
 dp=cv2.distanceTransform(1-PL,cv2.DIST_L2,5); rnd=lambda x,z,r:(np.hypot(XX-x,ZZ-z)<r)
 PLZ=((ped>0)|((LOW>0)&((dsea<11)|(dp<15)))|rnd(-157,-40,19)|rnd(296,-474,38)|rnd(320,-418,30)|((XX>330)&(ZZ>-160)&(ZZ<190))).astype(np.uint8)&LAND&(1-ROAD)&(1-BLD)&(1-PL)&(1-prom)
 HARD=((dr<3.6)|(foot>0)|(prom>0)|(PLZ>0)|(LOW>0)|((dsea<20)&(H<3.4)&(harbour>0))|(PIER>0)).astype(np.uint8)
-GR=((GR>0)&(PLZ==0)&(prom==0)|(HARD==0)|((STEEP>0)&(dr>1.8)&(LOW==0))).astype(np.uint8)&LAND&(1-ROAD)&(1-BLD)&(1-PL)&(1-SD)&(1-PIER); GR=cv2.morphologyEx(GR,cv2.MORPH_OPEN,np.ones((3,3),np.uint8)); PLZ&=(1-GR)
+GR=((GR>0)&(PLZ==0)&(prom==0)|(HARD==0)|((STEEP>0)&(dr>1.8)&(LOW==0))).astype(np.uint8)&LAND&(1-ROAD)&(1-BLD)&(1-PL)&(1-SD)&(1-PIER); GR&=(1-ras([],[([tuple(p) for p in LAP[TUN[0]-2:TUN[1]+3]],22)])); GR=cv2.morphologyEx(GR,cv2.MORPH_OPEN,np.ones((3,3),np.uint8)); PLZ&=(1-GR)
 gy_,gx_=np.gradient(np.where(LOW>0,HL,HU)); g_=np.hypot(gx_,gy_)[(cv2.erode(ROAD,np.ones((3,3),np.uint8))>0)]; print('street slope 50/90/99/max',np.percentile(g_,[50,90,99,99.9,100]))
 print('H',H[LAND>0].min(),H.max(),'road',ROAD.mean(),'green',GR.mean(),'bld',BLD.mean())
 # ---- far ground: 16 m grid, 6 km across
@@ -307,11 +341,12 @@ for e in ov:
 print('trees',len(trees),C.Counter(t[2] for t in trees))
 benches=[[round(v,1) for v in P(e['g'][0])]+[int(float(T(e).get('direction','-1'))) if str(T(e).get('direction','x')).replace('.','').isdigit() else -1] for e in ov if T(e).get('amenity')=='bench' and e['k']=='n']
 benches=[b for b in benches if box(b[0],b[1])]
-rl=[[round(w,1),['primary','secondary','tertiary','residential'].index(h) if h in('primary','secondary','tertiary','residential') else 4,int(ln),int(ow),[round(v,1) for q in g for v in q]] for g,w,h,ln,ow in roads if any(box(*q) for q in g)]
+rl=[[round(w,1),['primary','secondary','tertiary','residential'].index(h) if h in('primary','secondary','tertiary','residential') else 4,int(ln),int(ow),[round(v,1) for q in g for v in q]] for g,w,h,ln,ow in roads if h!='race' and any(box(*q) for q in g)]
 wl=[[1 if h=='steps' else 0,[round(v,1) for q in g for v in q]] for g,h,f,s in walk if any(box(*q) for q in g)]
 plist=[[round(v,1) for q in g for v in q] for g,_ in pierL]
 pools=[[round(v,1) for q in o for v in q] for o,I in POOL if box(*np.array(o).mean(0))]
-json.dump(dict(x0=X0,z0=Z0,n=S,fn=fn,fs=fs,b=out,roads=rl,walks=wl,trees=trees,benches=benches,pools=pools,piers=plist),open('data/city.json','w'),separators=(',',':'))
+HV2=np.where(LOW>0,HL,HU); lap=[[round(float(x),2),round(float(z),2),round(float(HV2[int(z-Z0),int(x-X0)]),2)] for x,z in LAP]
+json.dump(dict(lap=lap,tunnel=TUN,x0=X0,z0=Z0,n=S,fn=fn,fs=fs,b=out,roads=rl,walks=wl,trees=trees,benches=benches,pools=pools,piers=plist),open('city.json','w'),separators=(',',':'))
 # ---- rasters: heights at 2 m, distance fields at 1 m but measured on a 0.25 m drawing so edges come out straight
 h2=cv2.resize(HU,(S//2,S//2),interpolation=cv2.INTER_AREA); hl2=cv2.resize(HL,(S//2,S//2),interpolation=cv2.INTER_AREA)
 box2=np.zeros((S//2,S//2),bool); box2[(-230-Z0)//2:(300-Z0)//2,(-250-X0)//2:(0-X0)//2]=True; hl2=np.where(box2,hl2,h2)
@@ -327,11 +362,11 @@ for e in ov:
     if T(e).get('natural')=='coastline' and e.get('g'): cv2.polylines(im,[np.round((np.array([P(q) for q in e['g']])-[X0,Z0])/pp*16).astype(np.int32)],False,1,2,shift=4)
 o=im.copy()
 for x,z in [(600,300),(100,0),(-330,632)]: cv2.floodFill(o,np.zeros((SS+2,SS+2),np.uint8),(int((x-X0)/pp),int((z-Z0)/pp)),2)
-fS=(o==2).astype(np.uint8); fS=cv2.dilate(fS,el(3)); fP=fine(piers,pierL)&fS
+fS=(o==2).astype(np.uint8); fS=cv2.dilate(fS,el(3)); fS&=(1-fine([],[([tuple(p) for p in _l]+[tuple(_l[0])],22)])); fP=fine(piers,pierL)&fS
 # keep only bits that survived the clean up on the coarse map
 def keep(f,c,m=3): return f&up(cv2.dilate(c,np.ones((m,m),np.uint8)))
 fL=keep(((1-fS)|fP).astype(np.uint8),LAND,5); fB=fine([(r,[[tuple(q) for q in h] for h in I]) for r,A,t,I in raw if t.get('wall')!='no' and t.get('building') not in('roof','canopy')])
-fR=fine([],[(g,w) for g,w,*_ in roads]); fR=cv2.morphologyEx(fR,cv2.MORPH_CLOSE,el(13)); fR&=(1-cv2.dilate(fB,el(15)))&cv2.erode(fL,el(25),borderValue=1)&(1-fP); fR=keep(fR,ROAD,11)
+fR=fine([],[(g,w) for g,w,*_ in roads]); fR=cv2.morphologyEx(fR,cv2.MORPH_CLOSE,el(13)); fR&=(1-cv2.dilate(fB,el(15)))&cv2.erode(fL,el(25),borderValue=1)&(1-fP); fR|=fine([],[(roads[0][0],10.6)])&(1-fP); fR=keep(fR,ROAD,11)
 fPL=fine(POOL)&fL&(1-fB); fR&=(1-fPL); fR=cv2.morphologyEx(fR,cv2.MORPH_OPEN,el(9)); fR=cv2.morphologyEx(fR,cv2.MORPH_CLOSE,el(9))
 fG=cv2.resize(cv2.GaussianBlur(GR.astype(np.float32),(0,0),.8),(SS,SS),interpolation=cv2.INTER_CUBIC); fG=((fG>.5)&(fR==0)&(fPL==0)).astype(np.uint8); fD=fine(SAND)&fL&(1-fB)
 sm=lambda m,g=1.0:(cv2.resize(cv2.GaussianBlur(m.astype(np.float32),(0,0),g),(SS,SS),interpolation=cv2.INTER_CUBIC)>.5).astype(np.uint8)
@@ -339,4 +374,16 @@ fW=sm(LOW,1.6); fZ=sm(PLZ)&(1-fR)&(1-fPL)
 f=[np.round((h2+20)*100).astype('<u2').tobytes(),np.round((hl2+20)*100).astype('<u2').tobytes(),np.round((FH+20)*20).astype('<u2').tobytes()]
 f+=[enc(m).tobytes() for m in(fL,fR,fG,fD,fPL,fB,fW,fZ)]
 f.append((PIER).astype(np.uint8).tobytes())
-b=b''.join(f); open('data/city.bin.gz','wb').write(gzip.compress(b,9)); print('bytes',len(b))
+b=b''.join(f);open('city.bin','wb').write(b);print(len(b),len(gzip.compress(b,9)),len(gzip.compress(open('city.json','rb').read(),9)))
+im=np.full((S,S,3),200,np.uint8);im[SEA>0]=(200,120,40);im[GR>0]=(70,150,70);im[ROAD>0]=(70,70,70);im[BLD>0]=(150,190,230);im[SD>0]=(120,220,240);im[PL>0]=(255,200,0);im[PIER>0]=(60,100,160)
+im[PLZ>0]=(190,215,225);im[prom>0]=(120,110,170);im[(cv2.Canny(LOW*255,50,100)>0)]=(0,0,255)
+gy,gx=np.gradient(np.where(LOW>0,HL,HU));sh=np.clip(1-(gx+gy)*.45,.5,1.4);im=np.clip(im*sh[...,None],0,255).astype(np.uint8)
+cv2.imwrite('raw/bake.png',im)
+c=np.full((SS,SS,3),255,np.uint8);c[fL>0]=200;c[fB>0]=(150,190,230);c[fR>0]=90
+x,z=int((505-60-X0)*4),int((-10-60-Z0)*4); cv2.imwrite('raw/jet.png',c[z:z+480,x:x+480]); x,z=int((-160-60-X0)*4),int((-190-60-Z0)*4); cv2.imwrite('raw/jet2.png',c[z:z+480,x:x+480])
+if len(sys.argv)>1:
+    gy_,gx_=np.gradient(np.where(LOW>0,HL,HU)); g_=np.hypot(gx_,gy_)*(cv2.erode(ROAD,np.ones((3,3),np.uint8))>0); bad=(g_>.35).astype(np.uint8); n_,lb_,st_,c_=cv2.connectedComponentsWithStats(cv2.dilate(bad,np.ones((5,5),np.uint8)))
+    for i in sorted(range(1,n_),key=lambda i:-st_[i,4])[:16]: print(st_[i,4],round(c_[i][0]+X0),round(c_[i][1]+Z0))
+    for e in ov:
+        t=T(e)
+        if t.get('highway') in WID and (t.get('bridge') or t.get('layer')): p=P(e['g'][0]); q=P(e['g'][-1]); print(t.get('name'),t.get('highway'),'bridge',t.get('bridge'),'layer',t.get('layer'),t.get('tunnel'),t.get('covered'),[round(v) for v in p+q]) if box(*p) else 0

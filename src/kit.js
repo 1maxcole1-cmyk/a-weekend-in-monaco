@@ -332,6 +332,10 @@ export class MB {
     this.n = out;
     return this;
   }
+  // the graphics card has it now, so let go of our copy
+  drop() {
+    for (const k of ['p', 'n', 'c', 'uv', 'i']) this[k] = [];
+  }
   toMesh(device, withUv) {
     const m = new pc.Mesh(device);
     const P = new Float32Array(this.p);
@@ -342,6 +346,7 @@ export class MB {
     const idx = this.count > 65000 ? new Uint32Array(this.i) : new Uint16Array(this.i);
     m.setIndices(idx);
     m.update(pc.PRIMITIVE_TRIANGLES);
+    this.drop();
     return m;
   }
 }
@@ -556,5 +561,6 @@ export function blocks(app, name, mb, mat, opts, size = 110) {
     if (opts.layers) e.render.layers = opts.layers;
     root.addChild(e);
   }
+  mb.drop();
   return root;
 }

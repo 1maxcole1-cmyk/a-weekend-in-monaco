@@ -4,7 +4,7 @@ import { grime, matte } from './materials.js';
 
 // The real port has two floors. Up top, level with the boulevard: umbrella pines in stone planters, flags and the fair.
 // Down below, against the wall: restaurants, then the pool and the water. White railings and stairs in between.
-export function makePromenade(app, world, reflect, ledge, trees, lights) {
+export function makePromenade(app, world, reflect, ledge, trees, lights, taken = []) {
   const root = new pc.Entity('Promenade'),
     r = mulberry32(64),
     M = new MB(),
@@ -62,7 +62,8 @@ export function makePromenade(app, world, reflect, ledge, trees, lights) {
       return path[i].s;
     };
   const solid = (x, z, rad, top) => world.addSolid({ x, z, r: rad, top }),
-    used = [],
+    used = taken.slice(),
+    busy = (x, z, m) => taken.some((u) => Math.hypot(u[0] - x, u[1] - z) < u[2] + m),
     box = (m, p, u, y, o, sx, sy, sz, col) => m.box(p.x + p.tx * u + p.nx * o, y, p.z + p.tz * u + p.nz * o, sx, sy, sz, col, Math.atan2(p.nx, p.nz));
 
   // stairs that run down along the wall
@@ -268,6 +269,7 @@ export function makePromenade(app, world, reflect, ledge, trees, lights) {
     while (o < 34 && world.sdf(world.road, p.x - p.nx * o, p.z - p.nz * o) < -1.9) o += 0.5;
     if (o >= 34 || o < 11) continue;
     last = [p.x - p.nx * (o - 0.4), p.z - p.nz * (o - 0.4)];
+    if (busy(last[0], last[1], 1.6)) continue;
     const y = world.ground(...last),
       ry = Math.atan2(p.nx, p.nz);
     M.box(last[0], y + 0.28, last[1], 4.2, 0.6, 1.9, stone, ry);
@@ -303,7 +305,7 @@ export function makePromenade(app, world, reflect, ledge, trees, lights) {
   for (let d = 14; d < total - 6; d += 23) {
     const [x, z] = up(d, 9.5),
       y = world.ground(x, z);
-    if (world.sdf(world.road, x, z) > -1.5) continue;
+    if (world.sdf(world.road, x, z) > -1.5 || busy(x, z, 0.4)) continue;
     M.tube([x, y, z], [x, y + 0.6, z], 0.13, [40, 46, 46], 10, 0.09);
     M.tube([x, y + 0.6, z], [x, y + 5.2, z], 0.06, [40, 46, 46], 8);
     for (const v of [-0.45, 0.45]) {

@@ -1,5 +1,5 @@
 import * as pc from '../vendor/playcanvas.min.mjs';
-import { MB, blocks, canvasTex, lin, makeMaterial, mulberry32 } from './kit.js';
+import { MB, blocks, canvasTex, lerp, lin, makeMaterial, mulberry32 } from './kit.js';
 import { grime, matte } from './materials.js';
 import { AREA } from './ground.js';
 import { carMesh, wheelMesh } from './traffic.js';
@@ -24,7 +24,7 @@ function stamp(dst, src, x, y, z, yaw, tilt = 0) {
 }
 
 // Street lamps, parked cars and scooters, trees and gardens, benches, bins, bollards and hedges
-export function makeProps(app, world, reflect, keepClear, trees, lights) {
+export function makeProps(app, world, reflect, keepClear, trees, lights, lanes, lap) {
   const hf = (x, z) => world.ground(x, z),
     r = mulberry32(4242),
     used = keepClear.map((k) => [k[0], k[1], k[2]]),
@@ -197,34 +197,82 @@ export function makeProps(app, world, reflect, keepClear, trees, lights) {
     }
     return mode;
   };
-  along(5.8, -1.05, (x, z, dx, dz, side, cls, w, q) => {
+  // a marked bay: dark tarmac with white lines round it
+  const bay = (x, z, dx, dz, len, wid) => {
+    const nx = -dz,
+      nz = dx,
+      P4 = (a, b, h) => {
+        const X = x + dx * a + nx * b,
+          Z = z + dz * a + nz * b;
+        return [X, hf(X, Z) + h, Z];
+      },
+      n = Math.ceil(len / 1.5),
+      line = (a0, b0, a1, b1, w) => {
+        const l = Math.hypot(a1 - a0, b1 - b0),
+          ux = (a1 - a0) / l,
+          uz = (b1 - b0) / l,
+          q = Math.ceil(l / 1.5);
+        for (let k = 0; k < q; k++) {
+          const s = lerp(0, l, k / q),
+            e = lerp(0, l, (k + 1) / q),
+            c = (d, o) => P4(a0 + ux * d - uz * o, b0 + uz * d + ux * o, 0.034);
+          M.quad(c(s, w), c(e, w), c(e, -w), c(s, -w), [226, 224, 216]);
+        }
+      };
+    for (let k = 0; k < n; k++) {
+      const a = -len / 2 + (len * k) / n,
+        b = a + len / n;
+      M.quad(P4(a, wid / 2, 0.02), P4(b, wid / 2, 0.02), P4(b, -wid / 2, 0.02), P4(a, -wid / 2, 0.02), [58, 58, 61]);
+    }
+    line(-len / 2, -wid / 2, -len / 2, wid / 2, 0.05);
+    line(len / 2, -wid / 2, len / 2, wid / 2, 0.05);
+    line(-len / 2, wid / 2, len / 2, wid / 2, 0.05);
+    line(-len / 2, -wid / 2, len / 2, -wid / 2, 0.05);
+  };
+  const track = (x, z, m) => {
+    const q = lap.find(x, z);
+    return q && q.d < m;
+  };
+  along(5.8, -1.0, (x, z, dx, dz, side, cls) => {
     if (
       !pick() ||
       cls < 1 ||
-      !(q.oneway ? q.lanes < 2 && w >= 5.5 && side > 0 : w >= 9.6) ||
       !clear(x, z, 2.5) ||
-      world.sdf(world.road, x, z) < 0.45 ||
-      world.sdf(world.road, x, z) > 1.6 ||
-      !onLand(x, z, 1.3)
+      world.sdf(world.road, x, z) < 0.7 ||
+      lanes.laneGap(x, z) < 2 ||
+      !onLand(x, z, 1.3) ||
+      track(x, z, 9)
     )
       return;
     park(x, z, dx, dz, side, mode === 2, (a, b) => world.base(a, b));
   });
-  along(5.8, 1.2, (x, z, dx, dz, side, cls, w) => {
+  along(5.8, 1.35, (x, z, dx, dz, side, cls) => {
     if (
       !pick() ||
       cls > 3 ||
-      world.sdf(world.road, x, z) > -0.85 ||
-      world.sdf(world.building, x, z) > -2.1 ||
-      world.sdf(world.green, x, z) > -0.2 ||
-      !clear(x, z, 2.5) ||
+      world.sdf(world.road, x, z) > -1.05 ||
+      world.sdf(world.green, x, z) > -0.6 ||
+      !clear(x, z, 2.6) ||
       !onLand(x, z, 1.6) ||
-      world.sdf(world.plaza, x, z) > 0
+      world.sdf(world.plaza, x, z) > 0 ||
+      track(x, z, 10)
     )
       return;
     const nx = -dz * side,
       nz = dx * side;
-    if (world.sdf(world.building, x + nx * 1.8, z + nz * 1.8) > -0.8) return;
+    // leave room to walk behind it, and check the whole length is on the pavement
+    for (const a of [-2.7, 0, 2.7]) {
+      const X = x + dx * a,
+        Z = z + dz * a;
+      if (
+        world.sdf(world.building, X + nx * 1.1, Z + nz * 1.1) > -1.5 ||
+        world.sdf(world.road, X, Z) > -0.9 ||
+        world.sdf(world.road, X + nx, Z + nz) > -1.2
+      )
+        return;
+    }
+    if (Math.abs(hf(x + nx, z + nz) - hf(x - nx, z - nz)) > 0.3) return;
+    bay(x, z, dx, dz, 5.6, 2.2);
     park(x, z, dx, dz, side, mode === 2, (a, b) => world.base(a, b) + 0.13);
   });
   // trees between the kerb and the buildings, bollards, bins

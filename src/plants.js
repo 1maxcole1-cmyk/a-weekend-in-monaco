@@ -218,7 +218,7 @@ export class Plants {
     });
     // an umbrella pine: bent trunk, a few big limbs, and a flat dark crown
     this.big = full((x, z, y, h) => {
-      const br = [112, 84, 66],
+      const br = [74, 58, 48],
         a = r() * 6.283,
         bend = 0.5 + r() * 0.9,
         p = [x, y - 0.2, z],

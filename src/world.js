@@ -183,7 +183,7 @@ export class World {
       z += gz * k;
     }
     for (const s of [...(this.cells.get(Math.floor(x / 12) * 4096 + Math.floor(z / 12)) || []), ...this.moving]) {
-      if (y > s.top) continue;
+      if (y > s.top || s.skip) continue;
       if (s.len) {
         // a boat: a rounded bar
         const sn = Math.sin(s.yaw),

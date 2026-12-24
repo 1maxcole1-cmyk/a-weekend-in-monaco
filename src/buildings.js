@@ -224,16 +224,17 @@ export class Buildings {
 
   finish(m, name) {
     const root = new pc.Entity(name);
-    for (const k in m) {
-      if (!m[k].count) continue;
-      const [mat, uv, cast, layers] = this.mats[k];
-      if (k === 'W' || k === 'R' || k === 'F') this.foot(m[k]);
-      const e = meshEntity(this.app, name + ' ' + k, lin(m[k]), mat, { uv: !!uv, castShadows: !!cast });
-      e.render.layers = layers;
-      root.addChild(e);
-    }
+    for (const k in m) this.pour(m, k, name, root);
     this.root.addChild(root);
     return root;
+  }
+  pour(m, k, name, root) {
+    if (!m[k].count) return;
+    const [mat, uv, cast, layers] = this.mats[k];
+    if (k === 'W' || k === 'R' || k === 'F') this.foot(m[k]);
+    const e = meshEntity(this.app, name + ' ' + k, lin(m[k]), mat, { uv: !!uv, castShadows: !!cast });
+    e.render.layers = layers;
+    root.addChild(e);
   }
 
   foot(mb) {
@@ -1138,10 +1139,18 @@ export class Buildings {
       const j = this.job;
       if (j.i < j.g.list.length) this.detail(j.g.list[j.i++], j.m);
       else {
-        j.g.near = this.finish(j.m, 'near');
-        j.g.far.enabled = false;
-        this.job = null;
-        return true;
+        // hand it to the graphics card one material at a time, then swap it in
+        j.keys = j.keys || Object.keys(j.m);
+        j.root = j.root || new pc.Entity('near');
+        const k = j.keys.shift();
+        if (k) this.pour(j.m, k, 'near', j.root);
+        else {
+          this.root.addChild(j.root);
+          j.g.near = j.root;
+          j.g.far.enabled = false;
+          this.job = null;
+          return true;
+        }
       }
     }
     return true;

@@ -360,7 +360,7 @@ async function boot() {
       day.indoors(false);
       sound.listen(cam);
       crowd.update(dt, { x: player.x, z: player.z, y: player.y, look: player.look, racing: true }, cam.getPosition());
-      city.update({ x: player.x + player.look.x * 60, z: player.z + player.look.z * 60 }, 5);
+      city.update({ x: player.x + player.look.x * 60, z: player.z + player.look.z * 60 }, 3);
       lights.update(dt, night, player);
       promenade.update(t);
       trees.update(t);
